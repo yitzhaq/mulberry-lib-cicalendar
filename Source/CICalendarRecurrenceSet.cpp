@@ -251,8 +251,10 @@ bool CICalendarRecurrenceSet::IsSimpleUI() const
 	// Also, check the rule iteself
 	else if (mRrules.size() == 1)
 		return mRrules.front().IsSimpleRule();
+
+	// Exceptions without a rule cannot be edited
 	else
-		return true;
+		return !HasRecurrence();
 }
 
 // Is recurrence set displayable in advanced UI
@@ -265,8 +267,10 @@ bool CICalendarRecurrenceSet::IsAdvancedUI() const
 	// Also, check the rule iteself
 	else if (mRrules.size() == 1)
 		return mRrules.front().IsAdvancedRule();
+
+	// Exceptions without a rule cannot be edited
 	else
-		return true;
+		return !HasRecurrence();
 }
 
 cdstring CICalendarRecurrenceSet::GetUIDescription() const

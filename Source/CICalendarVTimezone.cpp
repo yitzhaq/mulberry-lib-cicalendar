@@ -168,7 +168,7 @@ const CICalendarVTimezoneElement* CICalendarVTimezone::FindTimezoneElement(const
 		for(CICalendarComponentList::const_iterator iter = mEmbedded->begin(); iter != mEmbedded->end(); iter++)
 		{
 			const CICalendarVTimezoneElement* item = static_cast<const CICalendarVTimezoneElement*>(*iter);
-			if (item->GetStart() < temp)
+			if (item->GetStart() <= temp)
 			{
 				if (item->GetType() == eVTIMEZONESTANDARD)
 					found_std = item;
@@ -360,6 +360,9 @@ void CICalendarVTimezone::AddEDST(int32_t offset_std)
 			newday->AddProperty(prop);
 		}
 		
+		// Do not keep the old rules
+		*newday->GetRecurrenceSet() = CICalendarRecurrenceSet();
+		newday->Finalise();
 		AddComponent(newday);
 		
 		// Now adjust the old one
@@ -422,6 +425,9 @@ void CICalendarVTimezone::AddEDST(int32_t offset_std)
 			newstd->AddProperty(prop);
 		}
 		
+		// Do not keep the old rules
+		*newstd->GetRecurrenceSet() = CICalendarRecurrenceSet();
+		newstd->Finalise();
 		AddComponent(newstd);
 		
 		// Now adjust the old one

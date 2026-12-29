@@ -101,6 +101,11 @@ public:
 	void SetBySetPos(const std::vector<int32_t>& by)
 		{ mBySetPos = by; }
 		
+	ERecurrence_WEEKDAY GetWeekstart() const
+		{ return mWeekstart; }
+	void SetWeekstart(ERecurrence_WEEKDAY weekstart)
+		{ mWeekstart = weekstart; }
+		
 	void Parse(const cdstring& data);
 	void Generate(std::ostream& os) const;
 

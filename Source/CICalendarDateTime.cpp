@@ -216,51 +216,29 @@ void CICalendarDateTime::SetWeekNo(int32_t weekno)
 {
 	// This is the iso 8601 week number definition
 	
-	// What day does the current year start on
-	CICalendarDateTime temp(mYear, 1, 1);
-	EDayOfWeek first_day = temp.GetDayOfWeek();
-	
-	// Calculate and set yearday for start of week
-	switch(first_day)
+	// Negative ones count back from the first week of the next year
+	if (weekno < 0)
 	{
-	case eSunday:
-	case eMonday:
-	case eTuesday:
-	case eWednesday:
-	case eThursday:
-		SetYearDay((weekno - 1) * 7 - first_day);
-		break;
-	case eFriday:
-	case eSaturday:
-		SetYearDay((weekno - 1) * 7 - first_day + 7);
-		break;
+		mYear++;
+		weekno++;
 	}
+	
+	// 4th January is always in the first week and the week starts on Monday
+	SetYearDay(4);
+	EDayOfWeek day = GetDayOfWeek();
+	OffsetDay((weekno - 1) * 7 + eMonday - ((day == eSunday) ? 7 : day));
 }
 
 int32_t CICalendarDateTime::GetWeekNo() const
 {
 	// This is the iso 8601 week number definition
 	
-	// What day does the current year start on
-	CICalendarDateTime temp(mYear, 1, 1);
-	EDayOfWeek first_day = temp.GetDayOfWeek();
+	// The week belongs to the year its Thursday is in
+	CICalendarDateTime temp(*this);
+	EDayOfWeek day = GetDayOfWeek();
+	temp.OffsetDay(eThursday - ((day == eSunday) ? 7 : day));
 	
-	// Get days upto the current one
-	int32_t yearday = GetYearDay();
-	
-	switch(first_day)
-	{
-	case eSunday:
-	case eMonday:
-	case eTuesday:
-	case eWednesday:
-	case eThursday:
-	default:
-		return (yearday + first_day) / 7 + 1;
-	case eFriday:
-	case eSaturday:
-		return (yearday + first_day - 7) / 7 + 1;
-	}
+	return (temp.GetYearDay() - 1) / 7 + 1;
 }
 
 bool CICalendarDateTime::IsWeekNo(int32_t weekno) const
@@ -580,11 +558,25 @@ void CICalendarDateTime::AdjustTimezone(const CICalendarTimezone& tzid)
 	// Only if different
 	if (!(tzid == GetTimezone()))
 	{
-		int32_t offset_from = TimeZoneSecondsOffset();
+		// A date is the same day everywhere
+		if (mDateOnly)
+		{
+			SetTimezone(tzid);
+			return;
+		}
+
+		// Go to UTC
+		OffsetSeconds(-TimeZoneSecondsOffset());
 		SetTimezone(tzid);
-		int32_t offset_to = TimeZoneSecondsOffset();
 		
-		OffsetSeconds(offset_to - offset_from);
+		// Changes in the new timezone are given in its own local time, in terms of the offset in use before
+		// the change, so find that one first
+		CICalendarDateTime before(*this);
+		before.OffsetSeconds(-24 * 60 * 60);
+		CICalendarDateTime local(*this);
+		local.OffsetSeconds(before.TimeZoneSecondsOffset());
+		
+		OffsetSeconds(local.TimeZoneSecondsOffset());
 	}
 }
 
@@ -676,6 +668,8 @@ void CICalendarDateTime::Recur(ERecurrence_FREQ freq, int32_t interval)
 		// That is an undefined operation - does it mean 28/29 February
 		// or 1/2 May, or 31 March or what? We choose to find the next month with
 		// the same day number as the current one.
+		// The current one must be valid or there may never be such a month.
+		Normalise();
 		do
 		{
 			mMonth += interval;
@@ -697,7 +691,12 @@ void CICalendarDateTime::Recur(ERecurrence_FREQ freq, int32_t interval)
 		} while(mDay > CICalendarUtils::DaysInMonth(mMonth, mYear));
 		break;
 	case eRecurrence_YEARLY:
-		mYear += interval;
+		// Iterate until a year with this day is found (29 February)
+		Normalise();
+		do
+		{
+			mYear += interval;
+		} while(mDay > CICalendarUtils::DaysInMonth(mMonth, mYear));
 		break;
 	}
 	

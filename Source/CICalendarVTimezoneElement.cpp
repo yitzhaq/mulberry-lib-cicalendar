@@ -91,8 +91,8 @@ CICalendarDateTime CICalendarVTimezoneElement::ExpandBelow(const CICalendarDateT
 		
 		if (mCachedExpandBelowItems.size() != 0)
 		{
-			// List comes back sorted so we pick the element just less than the dt value we want
-			CICalendarDateTimeList::const_iterator found = std::lower_bound(mCachedExpandBelowItems.begin(), mCachedExpandBelowItems.end(), below);
+			// List comes back sorted so we pick the element just less than, or the same as, the dt value we want
+			CICalendarDateTimeList::const_iterator found = std::upper_bound(mCachedExpandBelowItems.begin(), mCachedExpandBelowItems.end(), below);
 			if (found != mCachedExpandBelowItems.begin())
 				return *(found - 1);
 		}

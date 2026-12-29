@@ -206,12 +206,10 @@ int32_t CICalendarUtils::IsLeapYear(const int32_t year)
 
 int32_t CICalendarUtils::LeapDaysSince1970(const int32_t year_offset)
 {
-	if (year_offset > 2)
-		return (year_offset + 1) / 4;
-	else if (year_offset < -1)
-		return (year_offset - 2) / 4;
-	else
-		return 0;
+	// Count leap days before each year (see IsLeapYear for years up to 1752)
+	const int32_t last_year = 1970 + year_offset - 1;
+	const int32_t leap_days = (last_year <= 1752) ? (last_year / 4 - 13) : (last_year / 4 - last_year / 100 + last_year / 400);
+	return leap_days - 477;
 }
 
 int32_t CICalendarUtils::GetLocalTimezoneOffsetSeconds()

@@ -24,6 +24,7 @@
 #include "CICalendarRecurrence.h"
 
 #include "CICalendarPeriod.h"
+#include "CICalendarUtils.h"
 #include "CStringUtils.h"
 
 #include <cerrno>
@@ -176,14 +177,29 @@ const char* cWeekdayMap[] = {	cICalValue_RECUR_WEEKDAY_SU,
 								cICalValue_RECUR_WEEKDAY_SA,
 								NULL};
 
+// Seconds in a leap year
+const int32_t cMaxInterval = 366 * 24 * 60 * 60;
+
 const unsigned long cUnknownIndex = 0xFFFFFFFF;
 
 void CICalendarRecurrence::Parse(const cdstring& data)
 {
 	_init_CICalendarRecurrence();
 
+	// FREQ is processed first but need not come first
+	cdstring rule(data);
+	const char* start = data.c_str() ? ::strstr(data.c_str(), cICalValue_RECUR_FREQ) : NULL;
+	if ((start != NULL) && (start != data.c_str()))
+	{
+		const char* end = start + ::strcspn(start, ";");
+		rule = cdstring(start, end - start);
+		rule += ";";
+		rule += cdstring(data.c_str(), start - data.c_str() - 1);
+		rule += end;
+	}
+
 	// Tokenise using ';'
-	char* p = const_cast<char*>(data.c_str());
+	char* p = const_cast<char*>(rule.c_str());
 
 	// Look for FREQ= with delimiter
 	{
@@ -220,7 +236,8 @@ void CICalendarRecurrence::Parse(const cdstring& data)
 		// Determine token type
 		unsigned long index = ::strnindexfind(item.c_str(), cRecurMap, cUnknownIndex);
 		if (index == cUnknownIndex)
-			return;
+			// Ignore unknown items
+			continue;
 
 		// Parse remainder based on index
 		const char* q = strchr(item.c_str(), '=') + 1;
@@ -246,9 +263,11 @@ void CICalendarRecurrence::Parse(const cdstring& data)
 		case 2:		// INTERVAL
 			mInterval = atol(q);
 			
-			// Must NOT be less than one
+			// Must NOT be less than one, or go past the range of a date
 			if (mInterval < 1)
 				mInterval = 1;
+			else if (mInterval > cMaxInterval)
+				mInterval = cMaxInterval;
 			break;
 		case 3:		// BYSECOND
 			if (!mBySeconds.empty())
@@ -289,6 +308,15 @@ void CICalendarRecurrence::Parse(const cdstring& data)
 			if (!mByMonth.empty())
 				return;
 			ParseList(q, mByMonth);
+
+			// Only real months
+			for(std::vector<int32_t>::iterator iter = mByMonth.begin(); iter != mByMonth.end(); )
+			{
+				if ((*iter < 1) || (*iter > 12))
+					iter = mByMonth.erase(iter);
+				else
+					iter++;
+			}
 			break;
 		case 11:	// BYSETPOS
 			if (!mBySetPos.empty())
@@ -347,7 +375,9 @@ void CICalendarRecurrence::ParseList(const char* txt, std::vector<CWeekDayNum>& 
 		CICalendarDateTime::EDayOfWeek wday = static_cast<CICalendarDateTime::EDayOfWeek>(index);
 		p += 2;
 		
-		list.push_back(CWeekDayNum(num, wday));
+		// Only real weeks
+		if ((num >= -53) && (num <= 53))
+			list.push_back(CWeekDayNum(num, wday));
 		if (*p++ != ',')
 			p = NULL;
 	}
@@ -628,9 +658,8 @@ void CICalendarRecurrence::Expand(const CICalendarDateTime& start, const CICalen
 	{
 		CICalendarPeriod cache_range(range);
 		
-		// If partially cached just cache from previous cache end up to new end
-		if (mCached)
-			cache_range = CICalendarPeriod(mCacheUpto, range.GetEnd());
+		// Always expanded from the start so do not keep what was partially cached
+		mRecurrences.clear();
 		
 		// Simple expansion is one where there is no BYXXX rule part
 		if (mBySeconds.empty() && mByMinutes.empty() && mByHours.empty() &&
@@ -705,6 +734,17 @@ bool CICalendarRecurrence::ComplexExpand(const CICalendarDateTime& start, const 
 	}
 
 	// Need to re-initialise start based on BYxxx rules
+	// Day comes from the rule so do not skip months or years without the start day
+	if (((mFreq == eRecurrence_MONTHLY) && ((mByMonthDay.size() != 0) || (mByDay.size() != 0))) ||
+		((mFreq == eRecurrence_YEARLY) && (mByWeekNo.size() == 0) &&
+			((mByYearDay.size() != 0) || (mByMonthDay.size() != 0) || (mByDay.size() != 0))))
+		start_iter.SetDay(1);
+	else if ((mFreq == eRecurrence_YEARLY) && (mByMonth.size() != 0))
+		start_iter.SetMonth(1);
+
+	// Weeks do not need the leap day that only some years have
+	if ((mFreq == eRecurrence_YEARLY) && (mByWeekNo.size() != 0) && (start_iter.GetMonth() == 2) && (start_iter.GetDay() == 29))
+		start_iter.SetDay(28);
 	while(true)
 	{
 		// Behaviour is based on frequency
@@ -760,7 +800,7 @@ bool CICalendarRecurrence::ComplexExpand(const CICalendarDateTime& start, const 
 			}
 
 			// Special for start instance
-			if ((ctr == 1) && (start == *iter))
+			if (start == *iter)
 				continue;
 
 			// Add current one to list
@@ -1263,7 +1303,10 @@ void CICalendarRecurrence::ByMonthExpand(CICalendarDateTimeList& dates) const
 		{
 			CICalendarDateTime temp(*iter1);
 			temp.SetMonth(*iter2);
-			output.push_back(temp);
+			
+			// Ignore if day does not exist in the month
+			if (temp.GetDay() <= CICalendarUtils::DaysInMonth(temp.GetMonth(), temp.GetYear()))
+				output.push_back(temp);
 		}
 	}
 	
@@ -1299,7 +1342,10 @@ void CICalendarRecurrence::ByYearDayExpand(CICalendarDateTimeList& dates) const
 		{
 			CICalendarDateTime temp(*iter1);
 			temp.SetYearDay(*iter2);
-			output.push_back(temp);
+			
+			// Ignore if day does not exist in the year
+			if (temp.GetYear() == (*iter1).GetYear())
+				output.push_back(temp);
 		}
 	}
 	
@@ -1317,7 +1363,10 @@ void CICalendarRecurrence::ByMonthDayExpand(CICalendarDateTimeList& dates) const
 		{
 			CICalendarDateTime temp(*iter1);
 			temp.SetMonthDay(*iter2);
-			output.push_back(temp);
+			
+			// Ignore if day does not exist in the month
+			if (temp.GetMonth() == (*iter1).GetMonth())
+				output.push_back(temp);
 		}
 	}
 	
@@ -1338,7 +1387,8 @@ void CICalendarRecurrence::ByDayExpandYearly(CICalendarDateTimeList& dates) cons
 			{
 				CICalendarDateTime temp(*iter1);
 				temp.SetDayOfWeekInYear((*iter2).first, (*iter2).second);
-				output.push_back(temp);
+				if (temp.GetYear() == (*iter1).GetYear())
+					output.push_back(temp);
 			}
 			else
 			{
@@ -1371,7 +1421,8 @@ void CICalendarRecurrence::ByDayExpandMonthly(CICalendarDateTimeList& dates) con
 			{
 				CICalendarDateTime temp(*iter1);
 				temp.SetDayOfWeekInMonth((*iter2).first, (*iter2).second);
-				output.push_back(temp);
+				if (temp.GetMonth() == (*iter1).GetMonth())
+					output.push_back(temp);
 			}
 			else
 			{

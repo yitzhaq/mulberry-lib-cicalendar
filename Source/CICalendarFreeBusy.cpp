@@ -61,7 +61,7 @@ void CICalendarFreeBusy::ResolveOverlaps(CICalendarFreeBusyList& fb)
 						CICalendarFreeBusy::EBusyType iter_type = (*iter).GetType();
 						CICalendarFreeBusy::EBusyType next_type = (*next).GetType();
 						CICalendarPeriod iter_period((*iter).GetPeriod());
-						CICalendarPeriod next_period((*iter).GetPeriod());
+						CICalendarPeriod next_period((*next).GetPeriod());
 						
 						// Truncate at start
 						if (next_period.GetStart() > iter_period.GetStart())

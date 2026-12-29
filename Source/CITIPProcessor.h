@@ -133,11 +133,14 @@ private:
 	static ECompareComponents Compare(const CICalendarVEvent* comp_old, const CICalendarVEvent* comp_new);
 
 	static bool CheckForReschedule(const CICalendarVEvent* comp_old, const CICalendarVEvent* comp_new);
+	static void ReplaceVEvent(CICalendar* cal, CICalendarVEvent* existing, const CICalendarVEvent& updated);
+	static void RemoveVEvent(CICalendar* cal, CICalendarVEvent* vevent);
 	static bool CheckForConflicts(const CICalendarVEvent* comp);
 	static void DetermineITIPBusyPeriods(const CICalendarVEvent* comp, CICalendarPeriodList& busy);
 	static void GetAttendeeForIdentity(const CICalendarComponent& comp, const CIdentity*& id, const CICalendarProperty*& attendee);
 	
-	static bool ValidateOrganiserAuth(const CICalendarComponent* comp, CMessage* msg);
+	static bool ValidateSender(const CICalendar& cal, const cdstring& propname, CMessage* msg);
+	static bool ValidateSenderAuth(const CCalendarAddress& caddr, CMessage* msg);
 	static bool GetOrganiserAddress(const CICalendarComponent* comp, CCalendarAddress& addr);
 	static bool GetMatchingAttendee(CICalendarComponent* comp, const CICalendarProperty& attendee, CICalendarProperty*& found);
 };

@@ -232,7 +232,7 @@ public:
 	// Freebusy generation
 	void GetVFreeBusy(const CICalendarPeriod& period, CICalendarComponentList& list) const;
 	void GetVFreeBusy(const CICalendarPeriod& period, CICalendarComponent& fb) const;
-	void GetFreeBusy(const CICalendarPeriod& period, CICalendarFreeBusyList& fb) const;
+	void GetFreeBusy(const CICalendarPeriod& period, CICalendarFreeBusyList& fb, const cdstring& ignore_uid = cdstring::null_str) const;
 	void GetFreeBusyOnly(CICalendarFreeBusyList& fb) const;
 	
 	// Timezone lookups

@@ -458,7 +458,7 @@ void CITIPProcessor::SendCalDAVReply(const CICalendarComponent* comp, const cdst
 	// Get originator
 	CCalendarAddressList addrs;
 	CCalendarAddress::FromIdentityText(id->GetCalendarAddress(), addrs);
-	cdstring originator = addrs.front()->GetAddress();
+	cdstring originator = addrs.empty() ? attendee.GetCalAddressValue()->GetValue() : addrs.front()->GetAddress();
 	
 	// Get recipients
 	cdstrvect recipients;
@@ -508,10 +508,10 @@ void CITIPProcessor::FreeBusyRequest(const CICalendarProperty* organizer,
 	// That is OK except for delegation/proxy lookups.
 	CCalendarAddressList addrs;
 	CCalendarAddress::FromIdentityText(id->GetCalendarAddress(), addrs);
-	cdstring originator = addrs.front()->GetAddress();
+	cdstring originator = addrs.empty() ? organizer->GetCalAddressValue()->GetValue() : addrs.front()->GetAddress();
 
 	CICalendarProperty actual_organizer(cICalProperty_ORGANIZER, originator, CICalendarValue::eValueType_CalAddress);
-    if (!addrs.front()->GetName().empty())
+    if (!addrs.empty() && !addrs.front()->GetName().empty())
         actual_organizer.AddAttribute(CICalendarAttribute(cICalAttribute_CN, addrs.front()->GetName()));
 
 	// Add the METHOD property
@@ -614,6 +614,8 @@ void CITIPProcessor::ProcessAttachment(const char* data, CMessage* msg)
 	// Now look for iTIP method
 	cdstring method = cal.GetMethod();
 	
+	bool supported = true;
+
 	// Dispatch based on method
 	if (method.empty() || (::strcmpnocase(method, cICalMethod_PUBLISH) == 0))
 	{
@@ -625,7 +627,7 @@ void CITIPProcessor::ProcessAttachment(const char* data, CMessage* msg)
 	}
 	else if (::strcmpnocase(method, cICalMIMEMethod_REFRESH) == 0)
 	{
-		ReceiveRefresh(cal, NULL, tied_identity, msg);
+		supported = ReceiveRefresh(cal, NULL, tied_identity, msg);
 	}
 	else if (::strcmpnocase(method, cICalMIMEMethod_CANCEL) == 0)
 	{
@@ -633,7 +635,7 @@ void CITIPProcessor::ProcessAttachment(const char* data, CMessage* msg)
 	}
 	else if (::strcmpnocase(method, cICalMIMEMethod_ADD) == 0)
 	{
-		ReceiveAdd(cal, NULL, tied_identity, msg);
+		supported = ReceiveAdd(cal, NULL, tied_identity, msg);
 	}
 	else if (::strcmpnocase(method, cICalMIMEMethod_REPLY) == 0)
 	{
@@ -641,16 +643,19 @@ void CITIPProcessor::ProcessAttachment(const char* data, CMessage* msg)
 	}
 	else if (::strcmpnocase(method, cICalMIMEMethod_COUNTER) == 0)
 	{
-		ReceiveCounter(cal, NULL, tied_identity, msg);
+		supported = ReceiveCounter(cal, NULL, tied_identity, msg);
 	}
 	else if (::strcmpnocase(method, cICalMIMEMethod_DECLINECOUNTER) == 0)
 	{
-		ReceiveDeclineCounter(cal, NULL, tied_identity, msg);
+		supported = ReceiveDeclineCounter(cal, NULL, tied_identity, msg);
 	}
 	else
 	{
 		ReceivePublish(cal, msg);
 	}
+
+	if (!supported)
+		CErrorHandler::PutStopAlertRsrc("CITIPProcessor::NotSupported");
 }
 
 void CITIPProcessor::ProcessCalDAVComponent(CICalendarComponent* comp)
@@ -836,14 +841,8 @@ bool CITIPProcessor::ReceivePublish(const CICalendar& cal, CMessage* msg)
 	bool result = false;
 
 	// Validate organizer identity via Authentication-Results (RFC 8601)
-	if (msg != NULL)
-	{
-		const CICalendarComponent* comp = !cal.GetVEvents().empty()
-			? (*cal.GetVEvents().begin()).second
-			: (!cal.GetVToDos().empty() ? (*cal.GetVToDos().begin()).second : NULL);
-		if (comp && !ValidateOrganiserAuth(comp, msg))
-			return false;
-	}
+	if ((msg != NULL) && !ValidateSender(cal, cICalProperty_ORGANIZER, msg))
+		return false;
 
 	// Check for no calendars
 	if (calstore::CCalendarStoreManager::sCalendarStoreManager->GetReceivableCalendars().size() == 0)
@@ -911,13 +910,8 @@ bool CITIPProcessor::ReceivePublish(const CICalendar& cal, CMessage* msg)
 				// Change if requested
 				if (change_it)
 				{
-					// Remove old one
-					calcopy->RemoveVEvent(fevent);
-
-					// Copy one from iTIP
-					CICalendarComponent* new_comp = vevent->clone();
-					new_comp->SetCalendar(calcopy->GetRef());
-					calcopy->AddComponent(new_comp);
+					// Replace with the one from iTIP
+					ReplaceVEvent(calcopy, fevent, *vevent);
 				}
 
 				updated_seq++;
@@ -969,14 +963,8 @@ bool CITIPProcessor::ReceiveRequest(const CICalendar& cal, const calstore::CCale
 	bool result = false;
 
 	// Validate organizer identity via Authentication-Results (RFC 8601)
-	if (msg != NULL)
-	{
-		const CICalendarComponent* comp = !cal.GetVEvents().empty()
-			? (*cal.GetVEvents().begin()).second
-			: (!cal.GetVToDos().empty() ? (*cal.GetVToDos().begin()).second : NULL);
-		if (comp && !ValidateOrganiserAuth(comp, msg))
-			return false;
-	}
+	if ((msg != NULL) && !ValidateSender(cal, cICalProperty_ORGANIZER, msg))
+		return false;
 
 	// Check for no calendars
 	if (calstore::CCalendarStoreManager::sCalendarStoreManager->GetReceivableCalendars().size() == 0)
@@ -1027,25 +1015,12 @@ bool CITIPProcessor::ReceiveRequest(const CICalendar& cal, const calstore::CCale
 					// The iTIP component is a simple update to the existing one,
 					// so replace the old with the new and we are done
 
-					// Remove old one
-					calcopy->RemoveVEvent(fevent);
+					// Replace with the one from iTIP
+					ReplaceVEvent(calcopy, fevent, *vevent);
 
-					// Copy one from iTIP
-					CICalendarComponent* new_comp = vevent->clone();
-					new_comp->SetCalendar(calcopy->GetRef());
-					calcopy->AddComponent(new_comp);
-					
+					updated_seq++;
+					result = true;
 					continue;
-				}
-				else
-				{
-					// Remove the old event as the organiser is trying to replace it.
-					// NB it is important to remove it even if the user rejects the new request,
-					// as the old event has been changed
-
-					// Remove old one
-					calcopy->RemoveVEvent(fevent);
-					found = NULL;
 				}
 
 				updated_seq++;
@@ -1140,6 +1115,7 @@ bool CITIPProcessor::ReceiveRequest(const CICalendar& cal, const calstore::CCale
 		// The user's options are accept the event or reject the event. We currently do not allow
 		// the user to suggest an alternative time through iTIP.
 		
+		// NB The event being changed is not a conflict with itself
 		bool conflict = CheckForConflicts(vevent);
 
 		// Prompt the user: there are several possible options:
@@ -1211,6 +1187,21 @@ bool CITIPProcessor::ReceiveRequest(const CICalendar& cal, const calstore::CCale
 				dresult = CErrorDialog::eBtn4;
 		}
 										
+		// The old event may have been changed or removed while waiting for the user
+		found = NULL;
+		find = LookForComponentInCalendars(vevent, found);
+
+		// Remove the old event as the organiser is trying to replace it.
+		// NB it is important to remove it even if the user rejects the new request,
+		// as the old event has been changed
+		if ((find == eFoundExact) && (dresult != CErrorDialog::eBtn1) && (dresult != CErrorDialog::eBtn2))
+		{
+			CICalendar* calold = CICalendar::GetICalendar(found->GetCalendar());
+			if (calold != NULL)
+				RemoveVEvent(calold, static_cast<CICalendarVEvent*>(found));
+			found = NULL;
+		}
+
 		if ((dresult == CErrorDialog::eBtn1) || (dresult == CErrorDialog::eBtn2))
 		{
 			// Change PARTSTAT for the component being added to the calendar
@@ -1220,6 +1211,11 @@ bool CITIPProcessor::ReceiveRequest(const CICalendar& cal, const calstore::CCale
 				attendee.AddAttribute(CICalendarAttribute(cICalAttribute_PARTSTAT, cICalAttribute_PARTSTAT_ACCEPTED));
 			}
 			
+			CICalendarVEvent accepted(*vevent);
+			CICalendarProperty* accepted_attendee = NULL;
+			if (has_attendee && GetMatchingAttendee(&accepted, attendee, accepted_attendee))
+				*accepted_attendee = attendee;
+
 			CICalendar* caladd = NULL;
 
 			// If its a replacement for an existing event, then use the calendar for the existing one
@@ -1233,10 +1229,13 @@ bool CITIPProcessor::ReceiveRequest(const CICalendar& cal, const calstore::CCale
 			if (caladd == NULL)
 				caladd = calstore::CCalendarStoreManager::sCalendarStoreManager->PickCalendar(vevent);
 			
-			if (caladd != NULL)
+			if ((caladd != NULL) && (find == eFoundExact))
+				// Replace the old event
+				ReplaceVEvent(caladd, static_cast<CICalendarVEvent*>(found), accepted);
+			else if (caladd != NULL)
 			{
 				// Duplicate the event and add to new calendar
-				CICalendarVEvent* copy = new CICalendarVEvent(*vevent);
+				CICalendarVEvent* copy = new CICalendarVEvent(accepted);
 				copy->SetCalendar(caladd->GetRef());
 				caladd->AddNewVEvent(copy, true);
 			}
@@ -1294,14 +1293,8 @@ bool CITIPProcessor::ReceiveCancel(const CICalendar& cal, const calstore::CCalen
 	bool result = false;
 
 	// Validate organizer identity via Authentication-Results (RFC 8601)
-	if (msg != NULL)
-	{
-		const CICalendarComponent* comp = !cal.GetVEvents().empty()
-			? (*cal.GetVEvents().begin()).second
-			: (!cal.GetVToDos().empty() ? (*cal.GetVToDos().begin()).second : NULL);
-		if (comp && !ValidateOrganiserAuth(comp, msg))
-			return false;
-	}
+	if ((msg != NULL) && !ValidateSender(cal, cICalProperty_ORGANIZER, msg))
+		return false;
 
 	// Check for no calendars
 	if (calstore::CCalendarStoreManager::sCalendarStoreManager->GetReceivableCalendars().size() == 0)
@@ -1346,22 +1339,8 @@ bool CITIPProcessor::ReceiveCancel(const CICalendar& cal, const calstore::CCalen
 				if (!calcopy)
 					continue;
 
-				{
-					// See if we are cancelling the entire set or just one instance
-					if (vevent->IsRecurrenceInstance())
-					{
-						// Remove all events with this UID
-						calcopy->RemoveVEvent(vevent->GetUID());
-					}
-					else
-					{
-						// EXDATE the master and remove matching instance
-						CICalendarVEvent* master = (CICalendarVEvent*)fevent->GetMaster();
-						if (master)
-							master->ExcludeRecurrence(vevent->GetRecurrenceID());
-						calcopy->RemoveVEvent(fevent);
-					}
-				}
+				// Cancel the entire set or just one instance
+				RemoveVEvent(calcopy, fevent);
 
 				updated_seq++;
 				result = true;
@@ -1386,6 +1365,10 @@ bool CITIPProcessor::ReceiveCancel(const CICalendar& cal, const calstore::CCalen
 			{
 				// Remove instance from master
 				fevent->ExcludeRecurrence(vevent->GetRecurrenceID());
+
+				CICalendar* calcopy = CICalendar::GetICalendar(fevent->GetCalendar());
+				if (calcopy != NULL)
+					calcopy->ChangedComponent(fevent);
 				result = true;
 			}
 			else
@@ -1425,15 +1408,10 @@ bool CITIPProcessor::ReceiveReply(const CICalendar& cal, const calstore::CCalend
 {
 	bool result = false;
 
-	// Validate organizer identity via Authentication-Results (RFC 8601)
-	if (msg != NULL)
-	{
-		const CICalendarComponent* comp = !cal.GetVEvents().empty()
-			? (*cal.GetVEvents().begin()).second
-			: (!cal.GetVToDos().empty() ? (*cal.GetVToDos().begin()).second : NULL);
-		if (comp && !ValidateOrganiserAuth(comp, msg))
-			return false;
-	}
+	// The reply comes from the attendee
+	// Validate attendee identity via Authentication-Results (RFC 8601)
+	if ((msg != NULL) && !ValidateSender(cal, cICalProperty_ATTENDEE, msg))
+		return false;
 
 	// Check for no calendars
 	if (calstore::CCalendarStoreManager::sCalendarStoreManager->GetReceivableCalendars().size() == 0)
@@ -1665,31 +1643,87 @@ bool CITIPProcessor::CheckForReschedule(const CICalendarVEvent* comp_old, const 
 	
 	// DTSTART
 	if (comp_old->GetStart() != comp_new->GetStart())
-		return false;
+		return true;
 	
 	// DTEND/DURATION
 	if (comp_old->GetEnd() != comp_new->GetEnd())
-		return false;
+		return true;
 	
 	// Check recurrence
 	if (comp_old->IsRecurring() ^ comp_new->IsRecurring())
-		return false;
+		return true;
 	
 	// If no recurrence then we match
 	else if (!comp_old->IsRecurring())
-		return true;
+		return false;
 	
 	// Compare recurrences
 	if (!comp_old->GetRecurrenceSet()->Equals(comp_new->GetRecurrenceSet()))
-		return false;
+		return true;
 	
 	// Compare instance
 	if (comp_old->IsRecurrenceInstance() ^ comp_new->IsRecurrenceInstance())
-		return false;
+		return true;
 	else if (comp_old->IsRecurrenceInstance() && (comp_old->GetRecurrenceID() != comp_new->GetRecurrenceID()))
-		return false;
+		return true;
 	
-	return true;
+	return false;
+}
+
+// Replace contents of an existing event with an updated one
+void CITIPProcessor::ReplaceVEvent(CICalendar* cal, CICalendarVEvent* existing, const CICalendarVEvent& updated)
+{
+	// These belong to the existing one
+	cdstring rurl = existing->GetRURL();
+	cdstring etag = existing->GetETag();
+
+	// Stop the existing alarms
+	existing->Removed();
+
+	// Keep the alarms of the user if there are none in the update
+	CICalendarVEvent replacement(updated);
+	if (!replacement.HasEmbeddedComponent(CICalendarComponent::eVALARM))
+	{
+		CICalendarComponent* alarm = NULL;
+		while((alarm = existing->GetFirstEmbeddedComponent(CICalendarComponent::eVALARM)) != NULL)
+		{
+			existing->RemoveComponent(alarm);
+			replacement.AddComponent(alarm);
+		}
+	}
+
+	*existing = replacement;
+	existing->SetCalendar(cal->GetRef());
+	existing->SetRURL(rurl);
+	existing->SetETag(etag);
+
+	// Instance must inherit from the master in its own calendar
+	if (existing->IsRecurrenceInstance())
+	{
+		CICalendarVEvent* master = dynamic_cast<CICalendarVEvent*>(cal->FindComponent(existing, CICalendar::eFindMaster));
+		existing->SetMaster((master != NULL) ? master : existing);
+	}
+
+	// Start the alarms
+	existing->Added();
+
+	cal->ChangedComponent(existing);
+}
+
+// Remove an entire event or just one instance
+void CITIPProcessor::RemoveVEvent(CICalendar* cal, CICalendarVEvent* vevent)
+{
+	CICalendarVEvent* master = vevent->IsRecurrenceInstance() ?
+								dynamic_cast<CICalendarVEvent*>(cal->FindComponent(vevent, CICalendar::eFindMaster)) : NULL;
+	if (master != NULL)
+	{
+		// EXDATE the master and remove matching instance
+		master->ExcludeRecurrence(vevent->GetRecurrenceID());
+		cal->RemoveVEvent(vevent);
+		cal->ChangedComponent(master);
+	}
+	else
+		cal->RemoveVEvent(vevent);
 }
 
 bool CITIPProcessor::CheckForConflicts(const CICalendarVEvent* comp)
@@ -1709,7 +1743,7 @@ bool CITIPProcessor::CheckForConflicts(const CICalendarVEvent* comp)
 		for(CICalendarPeriodList::const_iterator iter2 = busy.begin(); iter2 != busy.end(); iter2++)
 		{
 			CICalendarFreeBusyList freebusy;
-			(*iter1)->GetFreeBusy(*iter2, freebusy);
+			(*iter1)->GetFreeBusy(*iter2, freebusy, comp->GetUID());
 			if (freebusy.size() != 0)
 				return true;
 		}
@@ -1911,16 +1945,32 @@ bool CITIPProcessor::AttendeeIdentity(const CICalendarProperty& attendee, const 
 	return id != NULL;
 }
 
-bool CITIPProcessor::ValidateOrganiserAuth(const CICalendarComponent* comp, CMessage* msg)
+bool CITIPProcessor::ValidateSender(const CICalendar& cal, const cdstring& propname, CMessage* msg)
+{
+	// Must check each component as each one is processed
+	cdstrset checked;
+	for(CICalendarComponentDB::const_iterator iter = cal.GetVEvents().begin(); iter != cal.GetVEvents().end(); iter++)
+	{
+		const CICalendarPropertyMap& props = (*iter).second->GetProperties();
+		CICalendarPropertyMap::const_iterator found = props.find(propname);
+		if (found == props.end())
+			continue;
+
+		// Only ask once for each address
+		CCalendarAddress caddr((*found).second.GetCalAddressValue()->GetValue(), cdstring::null_str);
+		if (checked.insert(caddr.GetAddress()).second && !ValidateSenderAuth(caddr, msg))
+			return false;
+	}
+
+	return true;
+}
+
+bool CITIPProcessor::ValidateSenderAuth(const CCalendarAddress& caddr, CMessage* msg)
 {
 	if (!CPreferences::sPrefs || !CPreferences::sPrefs->mAuthResultsEnabled.GetValue())
 		return true;
 
-	// Extract organizer domain
-	CCalendarAddress caddr;
-	if (!GetOrganiserAddress(comp, caddr))
-		return true;
-
+	// Extract domain of address
 	cdstring org_uri = caddr.GetAddress();
 
 	// Strip mailto: prefix

@@ -845,7 +845,7 @@ void CICalendar::GetVFreeBusy(const CICalendarPeriod& period, CICalendarComponen
 }
 	
 // Freebusy generation
-void CICalendar::GetFreeBusy(const CICalendarPeriod& period, CICalendarFreeBusyList& fb) const
+void CICalendar::GetFreeBusy(const CICalendarPeriod& period, CICalendarFreeBusyList& fb, const cdstring& ignore_uid) const
 {
 	// First create expanded set
 	{
@@ -857,6 +857,10 @@ void CICalendar::GetFreeBusy(const CICalendarPeriod& period, CICalendarFreeBusyL
 		{
 			// Ignore if all-day
 			if ((*iter)->GetInstanceStart().IsDateOnly())
+				continue;
+			
+			// Ignore if not wanted
+			if (!ignore_uid.empty() && ((*iter)->GetOwner()->GetUID() == ignore_uid))
 				continue;
 			
 			// Ignore if transparent to free-busy

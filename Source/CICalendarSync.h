@@ -93,6 +93,7 @@ public:
 	void Sync();
 
 	static int CompareComponentVersions(const CICalendarComponent* comp1, const CICalendarComponent* comp2);
+	static int CompareItemVersions(const CICalendar& cal1, const CICalendarComponent* comp1, const CICalendar& cal2, const CICalendarComponent* comp2);
 
 protected:
 	CICalendar&				mCal1;

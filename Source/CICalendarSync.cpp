@@ -23,6 +23,8 @@
 
 #include "CICalendarSync.h"
 
+#include "CICalendarComponentRecur.h"
+
 #include <algorithm>
 #include <iterator>
 
@@ -238,6 +240,62 @@ int CICalendarSync::CompareComponentVersions(const CICalendarComponent* comp1, c
 	{
 		return -1;
 	}
+	else
+		return 0;
+}
+
+// Get last change to any part of an item and its highest sequence - returns false if there are no changed instances
+static bool GetLastChange(const CICalendar& cal, const CICalendarComponent* comp, CICalendarDateTime& last, bool& has_last, int32_t& seq)
+{
+	CICalendarComponentRecurs instances;
+	cal.GetRecurrenceInstances(comp->GetType(), comp->GetUID(), instances);
+
+	const CICalendarComponent* item = cal.GetItemByUID(comp->GetUID());
+	has_last = ((item != NULL) ? item : comp)->GetProperty(cICalProperty_LAST_MODIFIED, last);
+	seq = ((item != NULL) ? item : comp)->GetSeq();
+	for(CICalendarComponentRecurs::const_iterator iter = instances.begin(); iter != instances.end(); iter++)
+	{
+		CICalendarDateTime dt;
+		if ((*iter)->GetProperty(cICalProperty_LAST_MODIFIED, dt) && (!has_last || (last < dt)))
+		{
+			last = dt;
+			has_last = true;
+		}
+		if (seq < (*iter)->GetSeq())
+			seq = (*iter)->GetSeq();
+	}
+
+	return !instances.empty();
+}
+
+// Instances of a recurring item are changed on their own so the last change to any part of it counts
+int CICalendarSync::CompareItemVersions(const CICalendar& cal1, const CICalendarComponent* comp1, const CICalendar& cal2, const CICalendarComponent* comp2)
+{
+	CICalendarDateTime dt1;
+	bool has_last1 = false;
+	int32_t seq1 = 0;
+	bool has_instances1 = GetLastChange(cal1, comp1, dt1, has_last1, seq1);
+
+	CICalendarDateTime dt2;
+	bool has_last2 = false;
+	int32_t seq2 = 0;
+	bool has_instances2 = GetLastChange(cal2, comp2, dt2, has_last2, seq2);
+
+	if (!has_instances1 && !has_instances2)
+		return CompareComponentVersions(comp1, comp2);
+
+	if (has_last1 && has_last2)
+	{
+		if (dt1 == dt2)
+			return 0;
+		return dt1 < dt2 ? -1 : 1;
+	}
+	else if (seq1 != seq2)
+		return seq1 < seq2 ? -1 : 1;
+	else if (has_last1)
+		return 1;
+	else if (has_last2)
+		return -1;
 	else
 		return 0;
 }

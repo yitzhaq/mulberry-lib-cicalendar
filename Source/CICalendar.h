@@ -211,6 +211,9 @@ public:
 	{
 		mRecordDB.clear();
 	}
+	void ClearRecording(const cdstrset& keep);		// Clear all but the items with these UIDs
+	void ClearItemRecording(const cdstring& uid);	// Clear only the item with this UID
+	bool IsRecordedNew(const CICalendarComponent& comp) const;	// Not on the server yet
 	bool NeedsSync() const
 	{
 		return !mRecordDB.empty();
@@ -265,6 +268,7 @@ public:
 	bool AddNewItem(CICalendarComponent* item, const CICalendarComponentRecurs& instances);	// Add as one change
 	const CICalendarComponent* GetComponentByKey(const cdstring& mapkey) const;
 	CICalendarComponent* GetComponentByKey(const cdstring& mapkey);
+	const CICalendarComponent* GetItemByUID(const cdstring& uid) const;
 	void RemoveComponentByKey(const cdstring& mapkey);
 
 	bool	IsReadOnly() const

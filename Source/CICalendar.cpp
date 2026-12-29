@@ -541,12 +541,16 @@ iCal::CICalendarComponent* CICalendar::ParseComponent(std::istream& is, const cd
 				else
 				{
 					// Check for valid component
+					// NB A newer version of the same component replaces the one before it
+					bool same_comp = (result != NULL) && (result->GetMapKey() == comp->GetMapKey());
 					if (!compmap->AddComponent(comp))
 					{
 						if (result == comp)
 							result = NULL;
 						delete comp;
 					}
+					else if (same_comp)
+						result = comp;
 					comp = NULL;
 					compmap = NULL;
 
@@ -652,9 +656,16 @@ void CICalendar::GenerateOne(std::ostream& os, const CICalendarComponent& comp) 
 	// Write properties (we always handle PRODID & VERSION)
 	WriteProperties(os);
 
+	// Get list of all instances of a recurring component
+	CICalendarComponentRecurs instances;
+	if (dynamic_cast<const CICalendarComponentRecur*>(&comp) != NULL)
+		GetRecurrenceInstances(comp.GetType(), comp.GetUID(), instances);
+
 	// Make sure each timezone is written out
 	cdstrset tzids;
 	comp.GetTimezones(tzids);
+	for(CICalendarComponentRecurs::const_iterator iter = instances.begin(); iter != instances.end(); iter++)
+		(*iter)->GetTimezones(tzids);
 	for(cdstrset::const_iterator iter = tzids.begin(); iter != tzids.end(); iter++)
 	{
 		const CICalendarVTimezone* tz = GetTimezone(*iter);
@@ -668,27 +679,16 @@ void CICalendar::GenerateOne(std::ostream& os, const CICalendarComponent& comp) 
 			tz->Generate(os);
 	}
 
-	// Check for recurring component and potentially write out all instances
-	const CICalendarComponentRecur* recur = dynamic_cast<const CICalendarComponentRecur*>(&comp);
-	if (recur != NULL)
-	{
-		// Write this one out first
+	// Write this one out first, unless it is in the list of all instances
+	if (comp.CanGenerateInstance())
 		comp.Generate(os);
-		
-		// Get list of all instances
-		CICalendarComponentRecurs instances;
-		GetRecurrenceInstances(comp.GetType(), comp.GetUID(), instances);
 
-		// Write each instance out
-		for(CICalendarComponentRecurs::const_iterator iter = instances.begin(); iter != instances.end(); iter++)
-		{
-			// Write the component
-			(*iter)->Generate(os);
-		}
-	}
-	else
+	// Write each instance out
+	for(CICalendarComponentRecurs::const_iterator iter = instances.begin(); iter != instances.end(); iter++)
+	{
 		// Write the component
-		comp.Generate(os);
+		(*iter)->Generate(os);
+	}
 
 	// Write trailer
 	os << cICalComponent_ENDVCALENDAR << net_endl;
@@ -1064,6 +1064,35 @@ void CICalendar::UpgradeEDST()
 	}
 }
 
+void CICalendar::ClearRecording(const cdstrset& keep)
+{
+	for(CICalendarComponentRecordDB::iterator iter = mRecordDB.begin(); iter != mRecordDB.end(); )
+	{
+		if (keep.count((*iter).second.GetUID()) == 0)
+			mRecordDB.erase(iter++);
+		else
+			iter++;
+	}
+}
+
+void CICalendar::ClearItemRecording(const cdstring& uid)
+{
+	for(CICalendarComponentRecordDB::iterator iter = mRecordDB.begin(); iter != mRecordDB.end(); )
+	{
+		if ((*iter).second.GetUID() == uid)
+			mRecordDB.erase(iter++);
+		else
+			iter++;
+	}
+}
+
+bool CICalendar::IsRecordedNew(const CICalendarComponent& comp) const
+{
+	CICalendarComponentRecordDB::const_iterator found = mRecordDB.find(comp.GetMapKey());
+	return (found != mRecordDB.end()) &&
+			(((*found).second.GetAction() == CICalendarComponentRecord::eAdded) || ((*found).second.GetAction() == CICalendarComponentRecord::eRemovedAdded));
+}
+
 void CICalendar::ChangedComponent(CICalendarComponent* comp)
 {
 	// Calendar has changed
@@ -1434,6 +1463,26 @@ CICalendarComponent* CICalendar::GetComponentByKey(CICalendarComponentDB& db, co
 		return (*found).second;
 	else
 		return NULL;
+}
+
+// A master and its overridden instances are one item on the server. Get the component which stands for
+// that item: the master, or an instance if there is no master, or NULL if nothing is left of it.
+const CICalendarComponent* CICalendar::GetItemByUID(const cdstring& uid) const
+{
+	const CICalendarComponentDB* dbs[] = { &mVEvent, &mVToDo, &mVJournal };
+	for(int i = 0; i < 3; i++)
+	{
+		const CICalendarComponent* master = GetComponentByKey(*dbs[i], CICalendarComponentRecur::MapKey(uid));
+		if (master != NULL)
+			return master;
+
+		CICalendarComponentRecurs instances;
+		dbs[i]->GetRecurrenceInstances(uid, instances);
+		if (!instances.empty())
+			return instances.front();
+	}
+
+	return NULL;
 }
 
 void CICalendar::RemoveComponentByKey(const cdstring& mapkey)

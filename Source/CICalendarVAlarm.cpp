@@ -78,6 +78,9 @@ void CICalendarVAlarm::_copy_CICalendarVAlarm(const CICalendarVAlarm& copy)
 
 void CICalendarVAlarm::Added()
 {
+	// Owner may have changed so force recalc of trigger status
+	mStatusInit = false;
+
 	// Added to calendar so add to calendar notifier
 	calstore::CCalendarNotifier::sCalendarNotifier.AddAlarm(this);
 	
@@ -177,6 +180,10 @@ void CICalendarVAlarm::Finalise()
 	// Get repeat & interval
 	LoadValue(cICalProperty_REPEAT, mRepeats);
 	LoadValue(cICalProperty_DURATION, mRepeatInterval);
+
+	// Must have a positive repeat and interval
+	if ((mRepeats < 0) || (mRepeatInterval.GetTotalSeconds() <= 0))
+		mRepeats = 0;
 	
 	// Alarm status - private to Mulberry
 	cdstring status;
@@ -314,7 +321,8 @@ void CICalendarVAlarm::EditRepeats(unsigned long repeat, const CICalendarDuratio
 	RemoveProperties(cICalProperty_DURATION);
 	
 	// Updated cached values
-	mRepeats = repeat;
+	// NB Cannot repeat without an interval
+	mRepeats = (interval.GetTotalSeconds() > 0) ? repeat : 0;
 	mRepeatInterval = interval;
 
 	// Add new
@@ -343,14 +351,12 @@ void CICalendarVAlarm::InitNextTrigger()
 	CICalendarDateTime trigger;
 	GetFirstTrigger(trigger);
 
-	while(mDoneCount < static_cast<uint32_t>(mRepeats))
+	if ((mRepeats > 0) && (nowutc > trigger))
 	{
-		// See if next trigger is later than now
-		CICalendarDateTime next_trigger = trigger + mRepeatInterval;
-		if (next_trigger > nowutc)
-			break;
-		mDoneCount++;
-		trigger = next_trigger;
+		// Skip those already past
+		int64_t past = (nowutc - trigger).GetTotalSeconds() / mRepeatInterval.GetTotalSeconds();
+		mDoneCount = (past < mRepeats) ? static_cast<uint32_t>(past) : static_cast<uint32_t>(mRepeats);
+		trigger = trigger + CICalendarDuration(mDoneCount * mRepeatInterval.GetTotalSeconds());
 	}
 	
 	// Check for completion
@@ -416,7 +422,7 @@ bool CICalendarVAlarm::AlarmTriggered(CICalendarDateTime& dt)
 		mAlarmStatus = eAlarm_Status_Completed;
 
 	// Add new
-	AddProperty(CICalendarProperty(cICalProperty_ALARM_X_LASTTRIGGER, dt));
+	AddProperty(CICalendarProperty(cICalProperty_ALARM_X_LASTTRIGGER, mLastTrigger));
 	cdstring status;
 	if (mAlarmStatus == eAlarm_Status_Pending)
 		status = cICalProperty_ALARM_X_ALARMSTATUS_PENDING;

@@ -74,6 +74,7 @@ public:
 		{
 			if (this != &copy)
 			{
+				_tidy_CICalendarComponent();
 				_copy_CICalendarComponent(copy);
 				CICalendarComponentBase::operator=(copy);
 			}
@@ -196,6 +197,7 @@ protected:
 
 private:
 	void	_copy_CICalendarComponent(const CICalendarComponent& copy);
+	void	_tidy_CICalendarComponent();
 };
 
 }	// namespace iCal

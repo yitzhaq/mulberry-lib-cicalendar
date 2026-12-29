@@ -37,6 +37,11 @@ using namespace iCal;
 
 CICalendarComponent::~CICalendarComponent()
 {
+	_tidy_CICalendarComponent();
+}
+
+void CICalendarComponent::_tidy_CICalendarComponent()
+{
 	// Delete any embedded components
 	if (mEmbedded != NULL)
 	{

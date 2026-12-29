@@ -76,6 +76,8 @@ protected:
 
 	CICalendarRecurrenceMap	mRecurMap;
 
+	static CICalendarDateTimeList::iterator FindRecurrenceID(CICalendarDateTimeList& ids, const CICalendarDateTime& rid);
+
 	CICalendarComponentRecur* GetRecurrenceInstance(const cdstring& uid, const CICalendarDateTime& rid) const;
 
 private:

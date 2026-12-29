@@ -43,6 +43,7 @@ public:
 
 	static bool sort_by_dtstart_allday(const CICalendarComponentExpandedShared& e1, const CICalendarComponentExpandedShared& e2);
 	static bool sort_by_dtstart(const CICalendarComponentExpandedShared& e1, const CICalendarComponentExpandedShared& e2);
+	static bool sort_by_recurrence_id(const CICalendarComponentExpandedShared& e1, const CICalendarComponentExpandedShared& e2);
 
 	CICalendarComponentExpanded(CICalendarComponentRecur* owner, const CICalendarDateTime* rid)
 	{
@@ -97,6 +98,9 @@ public:
 	const CICalendarDateTime& GetInstanceEnd() const
 		{ return mInstanceEnd; }
 
+	const CICalendarDateTime& GetRecurrenceID() const
+		{ return mRecurrenceID; }
+
 	bool Recurring() const
 	{
 		return mRecurring;
@@ -109,6 +113,7 @@ protected:
 
 	CICalendarDateTime			mInstanceStart;
 	CICalendarDateTime			mInstanceEnd;
+	CICalendarDateTime			mRecurrenceID;				// Start in the recurrence set, which may differ from the actual start
 
 	bool						mRecurring;
 
@@ -120,6 +125,7 @@ private:
 		mOwner = copy.mOwner;
 		mInstanceStart = copy.mInstanceStart;
 		mInstanceEnd = copy.mInstanceEnd;
+		mRecurrenceID = copy.mRecurrenceID;
 		mRecurring = copy.mRecurring;
 	}
 };

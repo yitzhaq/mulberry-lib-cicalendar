@@ -547,10 +547,13 @@ void CICalendarComponentRecur::EditTiming()
 void CICalendarComponentRecur::EditTiming(const CICalendarDateTime& due)
 {
 	// Updated cached values
-	mHasStart = false;
+	// Keep the start of an item that has both
+	bool has_start = mHasStart && mHasEnd && (mStart.IsDateOnly() == due.IsDateOnly()) && (mStart < due);
+	mHasStart = has_start;
 	mHasEnd = true;
 	mDuration = false;
-	mStart = due;
+	if (!has_start)
+		mStart = due;
 	mEnd = due;
 
 	// Remove existing DUE & DTSTART & DTEND & DURATION items
@@ -560,6 +563,11 @@ void CICalendarComponentRecur::EditTiming(const CICalendarDateTime& due)
 	RemoveProperties(cICalProperty_DURATION);
 
 	// Now create properties
+	if (has_start)
+	{
+		CICalendarProperty prop(cICalProperty_DTSTART, mStart);
+		AddProperty(prop);
+	}
 	{
 		CICalendarProperty prop(cICalProperty_DUE, due);
 		AddProperty(prop);
@@ -590,9 +598,9 @@ void CICalendarComponentRecur::EditTiming(const CICalendarDateTime& start, const
 	// If its an all day event and the end one day after the start, ignore it
 	CICalendarDateTime temp(start);
 	temp.OffsetDay(1);
-	if (!start.IsDateOnly() || (end != temp))
+	if (!start.IsDateOnly() || (mEnd != temp))
 	{
-		CICalendarProperty prop(cICalProperty_DTEND, end);
+		CICalendarProperty prop(cICalProperty_DTEND, mEnd);
 		AddProperty(prop);
 	}
 }
@@ -661,6 +669,49 @@ void CICalendarComponentRecur::EditRecurrenceSet(const CICalendarRecurrenceSet& 
 	{
 		CICalendarProperty prop(cICalProperty_EXDATE, *iter);
 		AddProperty(prop);
+	}
+}
+
+// Move a date by the difference between two others, in local time
+static CICalendarDateTime MoveDateTime(const CICalendarDateTime& dt, const CICalendarDateTime& from, const CICalendarDateTime& to)
+{
+	CICalendarDateTime local(dt);
+	if (!local.IsDateOnly() && !local.GetTimezone().Floating() && !from.GetTimezone().Floating())
+		local.AdjustTimezone(from.GetTimezone());
+
+	// Get difference without any effect from changes in timezone offset
+	CICalendarDateTime local_from(from);
+	local_from.SetTimezone(CICalendarTimezone(true));
+	local.SetTimezone(CICalendarTimezone(true));
+	int64_t diff = local.GetPosixTime() - local_from.GetPosixTime();
+	
+	CICalendarDateTime result(to);
+	result.OffsetDay(diff / (24 * 60 * 60));
+	if (!result.IsDateOnly())
+		result.OffsetSeconds(diff % (24 * 60 * 60));
+	return result;
+}
+
+// The timing is that of an instance that may have been changed - turn it into the timing of the entire series
+void CICalendarComponentRecur::MoveToSeries(const CICalendarDateTime& series_start, const CICalendarDateTime& instance_start)
+{
+	CICalendarDateTime start(mStart);
+	CICalendarDateTime new_start = MoveDateTime(series_start, instance_start, start);
+
+	if (mDuration)
+		EditTiming(new_start, mEnd - mStart);
+	else
+		EditTiming(new_start, MoveDateTime(mEnd, start, new_start));
+	
+	// Deleted instances move too
+	if ((mRecurrences != NULL) && !mRecurrences->GetExdates().empty())
+	{
+		CICalendarRecurrenceSet recurs(*mRecurrences);
+		CICalendarDateTimeList exdates(recurs.GetExdates());
+		for(CICalendarDateTimeList::iterator iter = exdates.begin(); iter != exdates.end(); iter++)
+			*iter = MoveDateTime(*iter, instance_start, start);
+		recurs.SetExdates(exdates);
+		EditRecurrenceSet(recurs);
 	}
 }
 

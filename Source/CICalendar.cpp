@@ -1077,7 +1077,7 @@ void CICalendar::ChangedComponent(CICalendarComponent* comp)
 	Broadcast_Message(eBroadcast_ChangedComponent, &action);
 }
 
-void CICalendar::AddNewVEvent(CICalendarVEvent* vevent, bool moved)
+bool CICalendar::AddNewVEvent(CICalendarVEvent* vevent, bool moved)
 {
 	// Do not init props if moving
 	if (!moved)
@@ -1090,7 +1090,9 @@ void CICalendar::AddNewVEvent(CICalendarVEvent* vevent, bool moved)
 		vevent->InitDTSTAMP();
 	}
 
-	mVEvent.AddComponent(vevent);
+	// Will not be added if already present
+	if (!mVEvent.AddComponent(vevent))
+		return false;
 
 	// Calendar has changed
 	SetDirty();
@@ -1101,6 +1103,8 @@ void CICalendar::AddNewVEvent(CICalendarVEvent* vevent, bool moved)
 	// Broadcast change
 	CComponentAction action(CComponentAction::eAdded, *this, *vevent);
 	Broadcast_Message(eBroadcast_AddedComponent, &action);
+
+	return true;
 }
 
 void CICalendar::RemoveVEvent(CICalendarVEvent* vevent, bool delete_it)
@@ -1108,8 +1112,18 @@ void CICalendar::RemoveVEvent(CICalendarVEvent* vevent, bool delete_it)
 	// Record change  before delete occurs
 	CICalendarComponentRecord::RecordAction(mRecordDB, vevent, CICalendarComponentRecord::eRemoved);
 
+	// Instances cannot exist without their master
+	CICalendarComponentRecurs instances;
+	if (!vevent->IsRecurrenceInstance())
+		mVEvent.GetRecurrenceInstances(vevent->GetUID(), instances);
+
 	// Remove from the map (do not delete here - wait until after broadcast)
 	mVEvent.RemoveComponent(vevent, false);
+	for(CICalendarComponentRecurs::const_iterator iter = instances.begin(); iter != instances.end(); iter++)
+	{
+		CICalendarComponentRecord::RecordAction(mRecordDB, *iter, CICalendarComponentRecord::eRemoved);
+		mVEvent.RemoveComponent(*iter, false);
+	}
 	
 	// Calendar has changed
 	SetDirty();
@@ -1120,7 +1134,11 @@ void CICalendar::RemoveVEvent(CICalendarVEvent* vevent, bool delete_it)
 	
 	// Delete it here after all changes
 	if (delete_it)
+	{
+		for(CICalendarComponentRecurs::const_iterator iter = instances.begin(); iter != instances.end(); iter++)
+			delete *iter;
 		delete vevent;
+	}
 }
 
 void CICalendar::RemoveVEvent(const cdstring& uid, bool delete_it)
@@ -1150,11 +1168,21 @@ void CICalendar::RemoveRecurringVEvent(CICalendarComponentExpandedShared& vevent
 			// this works even if this instance is the top-level (first) one
 			CICalendarVEvent* master = vevent->GetTrueMaster<CICalendarVEvent>();
 
-			// NB the vevent will be deleted as part of this so cache the instance start before
-			CICalendarDateTime exclude(vevent->GetInstanceStart());
+			// NB the vevent will be deleted as part of this so cache the recurrence id before
+			CICalendarDateTime exclude(vevent->GetRecurrenceID());
 
-			// The start instance is the RECURRENCE-ID to exclude
+			// Exclude the RECURRENCE-ID
 			master->ExcludeRecurrence(exclude);
+
+			// Remove an overridden instance as well
+			CICalendarVEvent* instance = vevent->GetMaster<CICalendarVEvent>();
+			bool has_master = !master->IsRecurrenceInstance();
+			if (instance->IsRecurrenceInstance() && (instance->GetRecurrenceID() == exclude))
+				RemoveVEvent(instance);
+			
+			// Nothing else to change if the instance has no master
+			if (!has_master)
+				break;
 
 			// Tell it it has changed (i.e. bump sequence)
 			master->Changed();
@@ -1165,11 +1193,32 @@ void CICalendar::RemoveRecurringVEvent(CICalendarComponentExpandedShared& vevent
 			// Simply exclude this instance from the master vevent
 			CICalendarVEvent* master = vevent->GetTrueMaster<CICalendarVEvent>();
 
-			// NB the vevent will be deleted as part of this so cache the instance start before
-			CICalendarDateTime exclude(vevent->GetInstanceStart());
+			// NB the vevent will be deleted as part of this so cache the recurrence id before
+			CICalendarDateTime exclude(vevent->GetRecurrenceID());
 
-			// The DTSTART specifies the recurrence that we exclude
+			// Nothing is left when starting from the first one
+			if (!master->IsRecurrenceInstance() && !(master->GetStart() < exclude))
+			{
+				RemoveVEvent(master);
+				break;
+			}
+
+			// The RECURRENCE-ID specifies the recurrence that we exclude
 			master->ExcludeFutureRecurrence(exclude);
+
+			// Remove overridden instances from there on as well
+			bool has_master = !master->IsRecurrenceInstance();
+			CICalendarComponentRecurs instances;
+			mVEvent.GetRecurrenceInstances(master->GetUID(), instances);
+			for(CICalendarComponentRecurs::const_iterator iter = instances.begin(); iter != instances.end(); iter++)
+			{
+				if (!((*iter)->GetRecurrenceID() < exclude))
+					RemoveVEvent(static_cast<CICalendarVEvent*>(*iter));
+			}
+
+			// Nothing else to change if the instances have no master
+			if (!has_master)
+				break;
 
 			// Tell it it has changed (i.e. bump sequence)
 			master->Changed();
@@ -1186,7 +1235,7 @@ void CICalendar::RemoveRecurringVEvent(CICalendarComponentExpandedShared& vevent
 #endif
 }
 
-void CICalendar::AddNewVToDo(CICalendarVToDo* vtodo, bool moved)
+bool CICalendar::AddNewVToDo(CICalendarVToDo* vtodo, bool moved)
 {
 	// Do not init props if moving
 	if (!moved)
@@ -1199,7 +1248,9 @@ void CICalendar::AddNewVToDo(CICalendarVToDo* vtodo, bool moved)
 		vtodo->InitDTSTAMP();
 	}
 
-	mVToDo.AddComponent(vtodo);
+	// Will not be added if already present
+	if (!mVToDo.AddComponent(vtodo))
+		return false;
 	
 	// Calendar has changed
 	SetDirty();
@@ -1210,6 +1261,8 @@ void CICalendar::AddNewVToDo(CICalendarVToDo* vtodo, bool moved)
 	// Broadcast change
 	CComponentAction action(CComponentAction::eAdded, *this, *vtodo);
 	Broadcast_Message(eBroadcast_AddedComponent, &action);
+
+	return true;
 }
 
 void CICalendar::RemoveVToDo(CICalendarVToDo* vtodo, bool delete_it)
@@ -1294,6 +1347,21 @@ void CICalendar::AddComponent(CICalendarComponentDB& db, CICalendarComponent* co
 	// Just add it without doing anything as this is a copy being made during sync'ing
 	if (!db.AddComponent(comp))
 		delete comp;
+}
+
+bool CICalendar::AddNewItem(CICalendarComponent* item, const CICalendarComponentRecurs& instances)
+{
+	// Instances are part of the item, so only that is broadcast
+	for(CICalendarComponentRecurs::const_iterator iter = instances.begin(); iter != instances.end(); iter++)
+	{
+		CICalendarComponentRecord::RecordAction(mRecordDB, *iter, CICalendarComponentRecord::eAdded);
+		AddComponent(*iter);
+	}
+
+	if (item->GetType() == CICalendarComponent::eVEVENT)
+		return AddNewVEvent(static_cast<CICalendarVEvent*>(item), true);
+	else
+		return AddNewVToDo(static_cast<CICalendarVToDo*>(item), true);
 }
 
 const CICalendarComponent* CICalendar::GetComponentByKey(const cdstring& mapkey) const

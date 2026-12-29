@@ -172,6 +172,7 @@ public:
 			void EditTiming(const CICalendarDateTime& start, const CICalendarDateTime& end);
 			void EditTiming(const CICalendarDateTime& start, const CICalendarDuration& durtaion);
 			void EditRecurrenceSet(const CICalendarRecurrenceSet& recurs);
+			void MoveToSeries(const CICalendarDateTime& series_start, const CICalendarDateTime& instance_start);
 			void ExcludeRecurrence(const CICalendarDateTime& start);
 			void ExcludeFutureRecurrence(const CICalendarDateTime& start);
 

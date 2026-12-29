@@ -64,8 +64,15 @@ bool CICalendarComponentExpanded::sort_by_dtstart(const CICalendarComponentExpan
 		return e1->mInstanceStart < e2->mInstanceStart;
 }
 
+bool CICalendarComponentExpanded::sort_by_recurrence_id(const CICalendarComponentExpandedShared& e1, const CICalendarComponentExpandedShared& e2)
+{
+	return e1->mRecurrenceID < e2->mRecurrenceID;
+}
+
 void CICalendarComponentExpanded::InitFromOwner(const CICalendarDateTime* rid)
 {
+	mRecurrenceID = (rid != NULL) ? *rid : mOwner->GetStart();
+
 	// There are four possibilities here:
 	//
 	// 1: this instance is the instance for the master component

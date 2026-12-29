@@ -43,7 +43,11 @@ bool CICalendarComponentDB::AddComponent(CICalendarComponent* comp)
 		// Replace existing if sequence is higher
 		if (comp->GetSeq() > (*result.first).second->GetSeq())
 		{
+			// Tell existing component it is removed and delete it
+			CICalendarComponent* existing = (*result.first).second;
 			(*result.first).second = comp;
+			existing->Removed();
+			delete existing;
 			bresult = true;
 		}
 		else
@@ -63,8 +67,9 @@ bool CICalendarComponentDB::AddComponent(CICalendarComponent* comp)
 			CICalendarRecurrenceMap::iterator found = mRecurMap.find(recur->GetUID());
 			if (found != mRecurMap.end())
 			{
-				// Add to existing list
-				(*found).second.push_back(recur->GetRecurrenceID());
+				// Add to existing list if not already there
+				if (FindRecurrenceID((*found).second, recur->GetRecurrenceID()) == (*found).second.end())
+					(*found).second.push_back(recur->GetRecurrenceID());
 			}
 			else
 			{
@@ -75,12 +80,15 @@ bool CICalendarComponentDB::AddComponent(CICalendarComponent* comp)
 			}
 			
 			// Now try and find the master component if it currently exists
-			iterator found2 = find(recur->GetUID());
+			iterator found2 = find(recur->GetMasterKey());
 			if (found2 != end())
 			{
 				// Tell the instance who its master is
 				recur->SetMaster(static_cast<CICalendarComponentRecur*>((*found2).second));
 			}
+			else
+				// Must not use one in another calendar
+				recur->SetMaster(recur);
 		}
 		
 		// Make sure the master is sync'd with any instances that may have been added before it, those added after
@@ -122,6 +130,32 @@ void CICalendarComponentDB::RemoveComponent(CICalendarComponent* comp, bool dele
 	// Only if present
 	erase(comp->GetMapKey());
 	
+	CICalendarComponentRecur* recur = dynamic_cast<CICalendarComponentRecur*>(comp);
+	if (recur != NULL)
+	{
+		if (recur->IsRecurrenceInstance())
+		{
+			// Remove from the override map
+			CICalendarRecurrenceMap::iterator found = mRecurMap.find(recur->GetUID());
+			if (found != mRecurMap.end())
+			{
+				CICalendarDateTimeList::iterator rid = FindRecurrenceID((*found).second, recur->GetRecurrenceID());
+				if (rid != (*found).second.end())
+					(*found).second.erase(rid);
+				if ((*found).second.empty())
+					mRecurMap.erase(found);
+			}
+		}
+		else
+		{
+			// Instances must no longer refer to this master
+			CICalendarComponentRecurs instances;
+			GetRecurrenceInstances(recur->GetUID(), instances);
+			for(CICalendarComponentRecurs::const_iterator iter = instances.begin(); iter != instances.end(); iter++)
+				(*iter)->SetMaster(*iter);
+		}
+	}
+	
 	// Delete if required
 	if (delete_it)
 		delete comp;
@@ -137,12 +171,22 @@ void CICalendarComponentDB::RemoveAllComponents()
 	}
 	
 	clear();
+	mRecurMap.clear();
 }
 
 void CICalendarComponentDB::ChangedComponent(CICalendarComponent* comp)
 {
 	// Tell component it is changed
 	comp->Changed();
+}
+
+// NB Compare text as that is what the map key uses
+CICalendarDateTimeList::iterator CICalendarComponentDB::FindRecurrenceID(CICalendarDateTimeList& ids, const CICalendarDateTime& rid)
+{
+	CICalendarDateTimeList::iterator iter = ids.begin();
+	while((iter != ids.end()) && ((*iter).GetText() != rid.GetText()))
+		iter++;
+	return iter;
 }
 
 void CICalendarComponentDB::GetRecurrenceInstances(const cdstring& uid, CICalendarDateTimeList& ids) const

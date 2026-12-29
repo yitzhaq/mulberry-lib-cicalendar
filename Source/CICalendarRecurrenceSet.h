@@ -70,6 +70,8 @@ public:
 		{ return mRdates; }
 	const CICalendarDateTimeList& GetExdates() const
 		{ return mExdates; }
+	void SetExdates(const CICalendarDateTimeList& exdates)
+		{ mExdates = exdates; }
 	const CICalendarPeriodList& GetPeriods() const
 		{ return mRperiods; }
 	const CICalendarPeriodList& GetExperiods() const

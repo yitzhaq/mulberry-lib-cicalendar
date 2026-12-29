@@ -252,16 +252,17 @@ public:
 
 	void	ChangedComponent(CICalendarComponent* comp);
 
-	void	AddNewVEvent(CICalendarVEvent* vevent, bool moved = false);
+	bool	AddNewVEvent(CICalendarVEvent* vevent, bool moved = false);
 	void	RemoveVEvent(CICalendarVEvent* vevent, bool delete_it = true);
 	void	RemoveVEvent(const cdstring& uid, bool delete_it = true);
 	void	RemoveRecurringVEvent(CICalendarComponentExpandedShared& vevent, ERemoveRecurring recur);
 
-	void	AddNewVToDo(CICalendarVToDo* vtodo, bool moved = false);
+	bool	AddNewVToDo(CICalendarVToDo* vtodo, bool moved = false);
 	void	RemoveVToDo(CICalendarVToDo* vtodo, bool delete_it = true);
 
 	CICalendarComponent* FindComponent(const CICalendarComponent* orig, EFindComponent find = eFindExact) const;
 	void AddComponent(CICalendarComponent* comp);
+	bool AddNewItem(CICalendarComponent* item, const CICalendarComponentRecurs& instances);	// Add as one change
 	const CICalendarComponent* GetComponentByKey(const cdstring& mapkey) const;
 	CICalendarComponent* GetComponentByKey(const cdstring& mapkey);
 	void RemoveComponentByKey(const cdstring& mapkey);

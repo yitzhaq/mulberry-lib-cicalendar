@@ -98,6 +98,9 @@ void CICalendarDuration::Parse(const cdstring& data)
 {
 	// parse format ([+]/-) "P" (dur-date / dur-time / dur-week)
 
+	// Only look at errors from here on
+	errno = 0;
+
 	const char* p = data.c_str();
 
 	// Look for +/-

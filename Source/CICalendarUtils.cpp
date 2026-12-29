@@ -138,6 +138,7 @@ cdstring CICalendarUtils::DecodeTextValue(const cdstring& value)
 				os << '\r';
 				break;
 			case 'n':
+			case 'N':
 				os << '\n';
 				break;
 			case ';':
@@ -148,6 +149,9 @@ cdstring CICalendarUtils::DecodeTextValue(const cdstring& value)
 				break;
 			case ',':
 				os << ',';
+				break;
+			default:
+				os << value[end_pos];
 				break;
 			}
 

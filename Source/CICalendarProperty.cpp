@@ -351,15 +351,17 @@ bool CICalendarProperty::Parse(cdstring& data)
 
 				// Get quoted string or token
 				char* attribute_name = ::strduptokenstr(&p, "=");
-				if (attribute_name == NULL)
+				if ((attribute_name == NULL) || (*p == 0))
+				{
+					delete[] attribute_name;
 					return false;
+				}
 				p++;
 				char* attribute_value = ::strduptokenstr(&p, ":;,");
 				// CD: parameter values can be empty
 
 				// Now add attribute value
 				CICalendarAttribute attrvalue(attribute_name, attribute_value);
-				mAttributes.insert(CICalendarAttributeMap::value_type(attrvalue.GetName(), attrvalue));
 				delete[] attribute_name;
 				delete[] attribute_value;
 
@@ -372,13 +374,17 @@ bool CICalendarProperty::Parse(cdstring& data)
 						attrvalue.AddValue(attribute_value2);
 					delete[] attribute_value2;
 				}
+				mAttributes.insert(CICalendarAttributeMap::value_type(attrvalue.GetName(), attrvalue));
 			}
 			break;
 		case ':':
 			CreateValue(p + 1);
 			done = true;
 			break;
-		default:;
+		default:
+			// Ignore anything between a quoted value and the next delimiter
+			p++;
+			break;
 		}
 	}
 	
@@ -400,7 +406,7 @@ void CICalendarProperty::CreateValue(const char* data)
 		type = (*found).second;
 
 	// Check whether custom value is set
-	if (mAttributes.count(cICalAttribute_VALUE))
+	if ((type != CICalendarValue::eValueType_CalAddress) && mAttributes.count(cICalAttribute_VALUE))
 	{
 		CValueTypeMap::const_iterator found = sValueTypeMap.find(GetAttributeValue(cICalAttribute_VALUE));
 		if (found != sValueTypeMap.end())
@@ -521,8 +527,12 @@ void CICalendarProperty::Generate(std::ostream& os) const
 				
 				// Make sure we do not split in the middle of a utf-8 multi-octet sequence
 				unsigned char* up = (unsigned char*) p;
-				while((up[bytes] > 0x7F) && ((up[bytes] & 0xC0) == 0x80))
+				while((bytes > 0) && ((up[bytes] & 0xC0) == 0x80))
 					bytes--;
+
+				// Not utf-8 at all so just split it
+				if (bytes == 0)
+					bytes = 74;
 			}
 			os.write(p, bytes);
 			p += bytes;

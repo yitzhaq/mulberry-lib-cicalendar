@@ -246,6 +246,24 @@ cdstring CICalendar::GetMethod() const
 	return result;
 }
 
+// Skip an embedded component of unknown type (which may have others in it)
+// Returns true if its end is missing, in which case the current line must be used again
+static bool SkipComponent(std::istream& is, cdstring& line1, cdstring& line2)
+{
+	uint32_t depth = 1;
+	while((depth != 0) && !is.fail() && CICalendarUtils::ReadFoldedLine(is, line1, line2))
+	{
+		if (line1.compare(cICalComponent_ENDVCALENDAR) == 0)
+			return true;
+		else if (line1.compare_start("BEGIN:"))
+			depth++;
+		else if (line1.compare_start("END:"))
+			depth--;
+	}
+
+	return false;
+}
+
 bool CICalendar::Parse(std::istream& is)
 {
 	// Always init rhe component maps
@@ -270,8 +288,10 @@ bool CICalendar::Parse(std::istream& is)
 	CICalendarComponent* prevcomp = NULL;
 	CICalendarComponentDB* compmap = NULL;
 
-	while(!is.fail() && CICalendarUtils::ReadFoldedLine(is, line1, line2))
+	bool same_line = false;
+	while(same_line || (!is.fail() && CICalendarUtils::ReadFoldedLine(is, line1, line2)))
 	{
+		same_line = false;
 		switch(state)
 		{
 		case eLookForVCalendar:
@@ -308,6 +328,8 @@ bool CICalendar::Parse(std::istream& is)
 				// Change state
 				state = eLookForVCalendar;
 			}
+			else if (line1.compare_start("BEGIN:"))
+				same_line = SkipComponent(is, line1, line2);
 			else
 			{
 				// Parse attribute/value for top-level calendar item
@@ -325,8 +347,12 @@ bool CICalendar::Parse(std::istream& is)
 		}
 		case eGetComponentProperty:
 		case eGetSubComponentProperty:
+			// The end is missing if there is something that cannot be in a component - use it again after that
+			same_line = (sComponents.count(line1) != 0) || (line1.compare(cICalComponent_ENDVCALENDAR) == 0) ||
+						((prevcomp != NULL) && (line1.compare(prevcomp->GetEndDelimiter()) == 0));
+
 			// Look for end of current component
-			if (line1.compare(comp->GetEndDelimiter()) == 0)
+			if (same_line || (line1.compare(comp->GetEndDelimiter()) == 0))
 			{
 				// Finalise the component (this caches data from the properties)
 				comp->Finalise();
@@ -368,6 +394,8 @@ bool CICalendar::Parse(std::istream& is)
 					// Reset state
 					state = eGetSubComponentProperty;
 				}
+				else if (line1.compare_start("BEGIN:"))
+					same_line = SkipComponent(is, line1, line2);
 				else
 				{
 					// Parse attribute/value and store in component
@@ -416,8 +444,10 @@ iCal::CICalendarComponent* CICalendar::ParseComponent(std::istream& is, const cd
 	std::auto_ptr<CICalendarProperty> method;
 	bool got_timezone = false;
 
-	while(!is.fail() && CICalendarUtils::ReadFoldedLine(is, line1, line2))
+	bool same_line = false;
+	while(same_line || (!is.fail() && CICalendarUtils::ReadFoldedLine(is, line1, line2)))
 	{
+		same_line = false;
 		switch(state)
 		{
 		case eLookForVCalendar:
@@ -461,6 +491,8 @@ iCal::CICalendarComponent* CICalendar::ParseComponent(std::istream& is, const cd
 				// Change state
 				state = eGotVCalendar;
 			}
+			else if (line1.compare_start("BEGIN:"))
+				same_line = SkipComponent(is, line1, line2);
 			else
 			{
 				// Ignore top-level items except METHOD
@@ -482,8 +514,12 @@ iCal::CICalendarComponent* CICalendar::ParseComponent(std::istream& is, const cd
 		}
 		case eGetComponentProperty:
 		case eGetSubComponentProperty:
+			// The end is missing if there is something that cannot be in a component - use it again after that
+			same_line = (sComponents.count(line1) != 0) || (line1.compare(cICalComponent_ENDVCALENDAR) == 0) ||
+						((prevcomp != NULL) && (line1.compare(prevcomp->GetEndDelimiter()) == 0));
+
 			// Look for end of current component
-			if (line1.compare(comp->GetEndDelimiter()) == 0)
+			if (same_line || (line1.compare(comp->GetEndDelimiter()) == 0))
 			{
 				// Finalise the component (this caches data from the properties)
 				comp->Finalise();
@@ -531,6 +567,8 @@ iCal::CICalendarComponent* CICalendar::ParseComponent(std::istream& is, const cd
 					// Reset state
 					state = eGetSubComponentProperty;
 				}
+				else if (line1.compare_start("BEGIN:"))
+					same_line = SkipComponent(is, line1, line2);
 				else
 				{
 					// Parse attribute/value and store in component

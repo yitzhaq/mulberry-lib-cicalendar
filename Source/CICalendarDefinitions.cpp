@@ -88,7 +88,7 @@ const char* cICalAttribute_PARTSTAT_ACCEPTED = "ACCEPTED";
 const char* cICalAttribute_PARTSTAT_DECLINED = "DECLINED";
 const char* cICalAttribute_PARTSTAT_TENTATIVE = "TENTATIVE";
 const char* cICalAttribute_PARTSTAT_DELEGATED = "DELEGATED";
-const char* cICalAttribute_PARTSTAT_COMPLETED = "COMPLETE";
+const char* cICalAttribute_PARTSTAT_COMPLETED = "COMPLETED";
 const char* cICalAttribute_PARTSTAT_INPROCESS = "IN-PROCESS";
 
 // 2445 4.2.13

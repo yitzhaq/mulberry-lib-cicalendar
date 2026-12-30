@@ -46,12 +46,6 @@
 
 using namespace iCal;
 
-#ifndef __VCPP__
-CICalendar::CICalendarRefMap CICalendar::sICalendars;
-//CICalendar CICalendar::sICalendar;
-CICalendarRef CICalendar::sICalendarRefCtr = 1;
-#endif
-
 CICalendar&
 CICalendar::getSICalendar()
 {
@@ -441,7 +435,7 @@ iCal::CICalendarComponent* CICalendar::ParseComponent(std::istream& is, const cd
 	CICalendarComponent* comp = NULL;
 	CICalendarComponent* prevcomp = NULL;
 	CICalendarComponentDB* compmap = NULL;
-	std::auto_ptr<CICalendarProperty> method;
+	std::unique_ptr<CICalendarProperty> method;
 	bool got_timezone = false;
 
 	bool same_line = false;
@@ -498,14 +492,14 @@ iCal::CICalendarComponent* CICalendar::ParseComponent(std::istream& is, const cd
 				// Ignore top-level items except METHOD
 
 				// Parse attribute/value for top-level calendar item
-				std::auto_ptr<CICalendarProperty> prop(new CICalendarProperty);
+				std::unique_ptr<CICalendarProperty> prop(new CICalendarProperty);
 				if (prop->Parse(line1))
 				{
 					// Check for METHOD
 					if (prop->GetName() == cICalProperty_METHOD)
 					{
 						// Adjust method to X-METHOD
-						method = prop;
+						method = std::move(prop);
 						method->SetName(cICalProperty_X_PRIVATE_METHOD);
 					}
 				}
@@ -1629,7 +1623,7 @@ void CICalendar::ParseCache(std::istream& is)
 void CICalendar::GenerateCache(std::ostream& os) const
 {
 	// Create XML document object
-	std::auto_ptr<xmllib::XMLDocument> doc(new xmllib::XMLDocument);
+	std::unique_ptr<xmllib::XMLDocument> doc(new xmllib::XMLDocument);
 	
 	// Root element is the preferences element
 	doc->GetRoot()->SetName(cXMLElement_calendarstate);

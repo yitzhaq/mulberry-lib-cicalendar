@@ -371,8 +371,9 @@ void CICalendarVTimezone::AddEDST(int32_t offset_std)
 		{
 			const_cast<CICalendarRecurrence&>(*iter).SetUseUntil(true);
 			CICalendarTimezone utc(true);
-			CICalendarDateTime until(2006, 4, 2, 7, 0, 0, &utc);
+			CICalendarDateTime until(2006, 4, 2, 2 - offset_std / (60*60), 0, 0, &utc);
 			const_cast<CICalendarRecurrence&>(*iter).SetUntil(until);
+			const_cast<CICalendarRecurrence&>(*iter).Clear();
 		}
 
 		// Remove existing RRULE & RDATE
@@ -390,6 +391,10 @@ void CICalendarVTimezone::AddEDST(int32_t offset_std)
 			CICalendarProperty prop(cICalProperty_RDATE, *iter);
 			day->AddProperty(prop);
 		}
+
+		// Reload the rules to drop dates already worked out from the old ones
+		*rset = CICalendarRecurrenceSet();
+		day->Finalise();
 	}
 	
 	if (std != NULL)
@@ -436,8 +441,9 @@ void CICalendarVTimezone::AddEDST(int32_t offset_std)
 		{
 			const_cast<CICalendarRecurrence&>(*iter).SetUseUntil(true);
 			CICalendarTimezone utc(true);
-			CICalendarDateTime until(2006, 10, 29, 6, 0, 0, &utc);
+			CICalendarDateTime until(2006, 10, 29, 1 - offset_std / (60*60), 0, 0, &utc);
 			const_cast<CICalendarRecurrence&>(*iter).SetUntil(until);
+			const_cast<CICalendarRecurrence&>(*iter).Clear();
 		}
 		
 		// Remove existing RRULE & RDATE
@@ -455,5 +461,9 @@ void CICalendarVTimezone::AddEDST(int32_t offset_std)
 			CICalendarProperty prop(cICalProperty_RDATE, *iter);
 			std->AddProperty(prop);
 		}
+
+		// Reload the rules to drop dates already worked out from the old ones
+		*rset = CICalendarRecurrenceSet();
+		std->Finalise();
 	}
 }

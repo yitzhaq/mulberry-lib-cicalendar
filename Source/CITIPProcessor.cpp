@@ -303,9 +303,22 @@ void CITIPProcessor::SendRequest(const CCalendarAddressList* addrs, const CICale
 	const CICalendarRef calref = comp->GetCalendar();
 	const CICalendar* calp = CICalendar::GetICalendar(calref);
 	const calstore::CCalendarStoreNode* node = calstore::CCalendarStoreManager::sCalendarStoreManager->GetNode(calp);
-	const calstore::CCalendarProtocol* proto = node->GetProtocol();
+	const calstore::CCalendarProtocol* proto = node ? node->GetProtocol() : NULL;
 
-	if (false)
+	// Only the server can tell whether it delivers it, and it may do so by itself when the event gets there
+	if (proto && proto->IsComponentCalendar() && (proto->IsOffline() || proto->IsDisconnected() || !proto->IsLoggedOn()))
+	{
+		CErrorHandler::PutStopAlertRsrc("Alerts::Calendar::InviteNotConnected");
+		return;
+	}
+
+	// Send an email if the server cannot deliver it
+	cdstring inbox;
+	cdstring outbox;
+	if (proto)
+		const_cast<calstore::CCalendarProtocol*>(proto)->GetScheduleInboxOutbox(inbox, outbox);
+
+	if (outbox.empty())
 #endif
 		SendiMIPRequest(addrs, cal, copy, id);
 #ifdef ALLOW_CALDAV
@@ -355,7 +368,9 @@ void CITIPProcessor::SendCalDAVRequest(const CCalendarAddressList* addrs, const 
 	// Get originator
 	CCalendarAddressList caddrs;
 	CCalendarAddress::FromIdentityText(id->GetCalendarAddress(), caddrs);
-	cdstring originator = caddrs.front()->GetAddress();
+	CCalendarAddress organiser;
+	GetOrganiserAddress(comp, organiser);
+	cdstring originator = caddrs.empty() ? organiser.GetAddress() : caddrs.front()->GetAddress();
 
 	// Get recipients
 	cdstrvect recipients;
@@ -367,6 +382,22 @@ void CITIPProcessor::SendCalDAVRequest(const CCalendarAddressList* addrs, const 
 	// Send schedule request
 	CITIPScheduleResultsList results;
 	const_cast<calstore::CCalendarProtocol*>(proto)->Schedule(outbox, originator, recipients, cal, results);
+
+	// Tell user about those that were not accepted - a status starting with 1 or 2 is a success
+	cdstring refused;
+	for(CITIPScheduleResultsList::const_iterator iter = results.begin(); iter != results.end(); iter++)
+	{
+		const cdstring& status = (*iter).GetStatus();
+		if (!status.empty() && (status[0UL] != '1') && (status[0UL] != '2'))
+		{
+			refused += os_endl;
+			refused += (*iter).GetRecipient();
+			refused += ": ";
+			refused += status;
+		}
+	}
+	if (!refused.empty())
+		CErrorHandler::PutStopAlertRsrcStr("Alerts::Calendar::InviteRefused", refused);
 #endif
 }
 

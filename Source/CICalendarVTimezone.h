@@ -25,10 +25,11 @@
 #define CICalendarVTimezone_H
 
 #include "CICalendarComponent.h"
+#include "CICalendarDateTime.h"
 
 namespace iCal {
 
-class CICalendarDateTime;
+class CICalendarPeriod;
 class CICalendarVTimezoneElement;
 
 class CICalendarVTimezone: public CICalendarComponent
@@ -86,13 +87,14 @@ public:
 
 	const cdstring& GetID() const
 		{ return mID; }
+	void SetID(const cdstring& id);
 
 	int32_t GetSortKey() const;
 
 	int32_t GetTimezoneOffsetSeconds(const CICalendarDateTime& dt);
 	cdstring GetTimezoneDescriptor(const CICalendarDateTime& dt);
 	
-	void	MergeTimezone(const CICalendarVTimezone& tz);
+	bool	SameOffsets(CICalendarVTimezone& tz, const CICalendarDateTime& from);
 
 	bool	ValidEDST() const;
 	void	UpgradeEDST();
@@ -105,6 +107,8 @@ protected:
 	mutable int32_t			mSortKey;
 
 	const CICalendarVTimezoneElement*	FindTimezoneElement(const CICalendarDateTime& dt);
+
+	void	GetChanges(const CICalendarPeriod& period, CICalendarDateTimeList& changes) const;
 
 	void	AddEDST(int32_t offset_std);
 

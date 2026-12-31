@@ -107,6 +107,8 @@ public:
 	void AddAttribute(const CICalendarAttribute& attr);
 	void RemoveAttributes(const cdstring& attr);
 
+	void ChangeTimezone(const cdstring& from, const cdstring& to);
+
 	CICalendarValue* GetValue()
 		{ return mValue; }
 	const CICalendarValue* GetValue() const
@@ -151,6 +153,7 @@ private:
 	void _init_map();
 
 	void CreateValue(const char* data);
+	void SetTimezone(const cdstring& tzid);
 	void SetupValueAttribute();
 
 

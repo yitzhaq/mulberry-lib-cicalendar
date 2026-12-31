@@ -165,6 +165,7 @@ const char* cICalProperty_TRANSPARENT = "TRANSPARENT";
 
 // 2445 4.8.3
 const char* cICalProperty_TZID = "TZID";
+const char* cICalProperty_TZID_ALIAS_OF = "TZID-ALIAS-OF";
 const char* cICalProperty_TZNAME = "TZNAME";
 const char* cICalProperty_TZOFFSETFROM = "TZOFFSETFROM";
 const char* cICalProperty_TZOFFSETTO = "TZOFFSETTO";

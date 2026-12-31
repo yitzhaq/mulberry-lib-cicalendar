@@ -24,6 +24,9 @@
 #include "CICalendarManager.h"
 
 #include "CICalendar.h"
+#include "CICalendarDateTime.h"
+#include "CICalendarDefinitions.h"
+#include "CICalendarVTimezone.h"
 #if defined(__MULBERRY) || defined(__MULBERRY_CONFIGURE)
 #include "CConnectionManager.h"
 #include "CLocalCommon.h"
@@ -34,6 +37,9 @@
 
 #include "diriterator.h"
 #include "cdfstream.h"
+
+#include <algorithm>
+#include <strstream>
 
 #if __dest_os == __mac_os || __dest_os == __mac_os_x || __dest_os == __linux_os
 #include <unistd.h>
@@ -54,6 +60,8 @@ CICalendarManager::~CICalendarManager()
 }
 
 const char* cTimezonesDir = "Timezones";
+const char* cMainTimezonesName = "zonenow.tab";
+const char* cUTCTimezoneName = "Etc/UTC";
 
 void CICalendarManager::InitManager()
 {
@@ -64,13 +72,16 @@ void CICalendarManager::InitManager()
 		cdstring tzpath = *iter;
 		::addtopath(tzpath, cTimezonesDir);
 		ScanDirectoryForTimezones(tzpath);
+		ScanMainTimezones(tzpath);
 	}
 	
 	// Need to have timezones cached before starting any UI work as timezone popup needs them
 	{
 		cdstring tzpath = CConnectionManager::sConnectionManager.GetTimezonesDirectory();
 		ScanDirectoryForTimezones(tzpath);
+		ScanMainTimezones(tzpath);
 	}
+	InitTimezones();
 	
 	// Detect system timezone for the default
 	cdstring sys_tz;
@@ -132,6 +143,104 @@ void CICalendarManager::ScanDirectoryForTimezones(const cdstring& dir)
 			iCal::CICalendar::getSICalendar().Parse(fin);
 		}
 	}
+}
+
+// Read the table which has one timezone for all those that agree from now on
+void CICalendarManager::ScanMainTimezones(const cdstring& dir)
+{
+	cdstring fpath = dir;
+	::addtopath(fpath, cMainTimezonesName);
+
+	cdifstream fin(fpath.c_str());
+	cdstring line;
+	while(getline(fin, line))
+	{
+		// Name is the third column
+		if (line.empty() || (line[0UL] == '#'))
+			continue;
+		cdstring::size_type start = line.find('\t');
+		if (start != cdstring::npos)
+			start = line.find('\t', start + 1);
+		if (start == cdstring::npos)
+			continue;
+		start++;
+		cdstring::size_type end = line.find('\t', start);
+		mMainTimezones.push_back(cdstring(line, start, (end == cdstring::npos) ? end : end - start));
+	}
+}
+
+// See whether a timezone has an abbreviation now and not just its offset
+static bool HasAbbreviation(const cdstring& tzid)
+{
+	cdstring name = CICalendar::getSICalendar().GetTimezoneDescriptor(tzid, CICalendarDateTime::GetNowUTC());
+	return (name.length() > 1) && ::isalpha(static_cast<unsigned char>(name.c_str()[1]));
+}
+
+void CICalendarManager::InitTimezones()
+{
+	// Remember which ones are ours as others will be added when calendars are read
+	cdstrvect tzids;
+	CICalendar::getSICalendar().GetTimezones(tzids);
+	mTimezones.insert(tzids.begin(), tzids.end());
+
+	// UTC is better known than the places without an offset
+	cdstrvect main;
+	cdstrset done;
+	if (HasTimezone(cUTCTimezoneName) && done.insert(cUTCTimezoneName).second)
+		main.push_back(cUTCTimezoneName);
+
+	// Only use those we have
+	for(cdstrvect::const_iterator iter = mMainTimezones.begin(); iter != mMainTimezones.end(); iter++)
+	{
+		if (HasTimezone(*iter) && done.insert(*iter).second)
+			main.push_back(*iter);
+	}
+	std::stable_partition(main.begin(), main.end(), HasAbbreviation);
+
+	// Add all others that are not just another name
+	cdstrvect others;
+	for(cdstrset::const_iterator iter = mTimezones.begin(); iter != mTimezones.end(); iter++)
+	{
+		if (!CICalendar::getSICalendar().GetTimezone(*iter)->HasProperty(cICalProperty_TZID_ALIAS_OF) && done.insert(*iter).second)
+			others.push_back(*iter);
+	}
+	std::stable_partition(others.begin(), others.end(), HasAbbreviation);
+	main.insert(main.end(), others.begin(), others.end());
+	mMainTimezones.swap(main);
+}
+
+// Find one of our own timezones that is the same as this one from the date onwards
+cdstring CICalendarManager::FindSameTimezone(CICalendarVTimezone& tz, const CICalendarDateTime& from)
+{
+	// Users own timezone is the most likely one
+	cdstring own = GetDefaultTimezoneID();
+
+	// Same rules are likely to turn up again and again
+	std::ostrstream key;
+	key << own << ' ' << from.GetText() << ' ';
+	tz.Generate(key);
+	key << std::ends;
+	cdstring tzkey;
+	tzkey.steal(key.str());
+
+	// NB Calendars are also read by the calendar check thread
+	cdmutexprotect<cdstrmap>::lock _lock(mSameTimezones);
+	cdstrmap::const_iterator found = mSameTimezones->find(tzkey);
+	if (found != mSameTimezones->end())
+		return (*found).second;
+
+	cdstring result;
+	const CICalendar& cal = CICalendar::getSICalendar();
+	if (HasTimezone(own) && tz.SameOffsets(const_cast<CICalendarVTimezone&>(*cal.GetTimezone(own)), from))
+		result = own;
+	for(cdstrvect::const_iterator iter = mMainTimezones.begin(); result.empty() && (iter != mMainTimezones.end()); iter++)
+	{
+		if (tz.SameOffsets(const_cast<CICalendarVTimezone&>(*cal.GetTimezone(*iter)), from))
+			result = *iter;
+	}
+
+	mSameTimezones->insert(cdstrmap::value_type(tzkey, result));
+	return result;
 }
 
 void CICalendarManager::SetDefaultTimezoneID(const cdstring& tzid)

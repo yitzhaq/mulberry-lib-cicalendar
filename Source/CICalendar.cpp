@@ -25,6 +25,7 @@
 
 #include "CICalendarComponentExpanded.h"
 #include "CICalendarDefinitions.h"
+#include "CICalendarManager.h"
 #include "CICalendarTextValue.h"
 #include "CICalendarVAlarm.h"
 #include "CICalendarVEvent.h"
@@ -280,7 +281,7 @@ bool CICalendar::Parse(std::istream& is)
 	cdstring line2;
 	CICalendarComponent* comp = NULL;
 	CICalendarComponent* prevcomp = NULL;
-	CICalendarComponentDB* compmap = NULL;
+	CICalendarComponentList comps;
 
 	bool same_line = false;
 	while(same_line || (!is.fail() && CICalendarUtils::ReadFoldedLine(is, line1, line2)))
@@ -308,15 +309,13 @@ bool CICalendar::Parse(std::istream& is)
 				// Start a new component
 				comp = (*found).second->mCreatePP(GetRef());
 
-				// Set the marker for the end of this component and the map to store it in
-				compmap = &GetComponents((*found).second->mType);
-
 				// Change state
 				state = eGetComponentProperty;
 			}
 			else if (line1.compare(cICalComponent_ENDVCALENDAR) == 0)
 			{
 				// Finalise the current calendar
+				AddComponents(comps);
 				Finalise();
 
 				// Change state
@@ -332,7 +331,10 @@ bool CICalendar::Parse(std::istream& is)
 				{
 					// Check for valid property
 					if (!ValidProperty(prop))
+					{
+						AddComponents(comps);
 						return false;
+					}
 					else if (!IgnoreProperty(prop))
 						AddProperty(prop);
 				}
@@ -348,12 +350,12 @@ bool CICalendar::Parse(std::istream& is)
 			// Look for end of current component
 			if (same_line || (line1.compare(comp->GetEndDelimiter()) == 0))
 			{
-				// Finalise the component (this caches data from the properties)
-				comp->Finalise();
-
 				// Check whether this is embedded
 				if (prevcomp != NULL)
 				{
+					// Finalise the component (this caches data from the properties)
+					comp->Finalise();
+
 					// Embed component in parent and reset to use parent
 					if (!prevcomp->AddComponent(comp))
 						delete comp;
@@ -365,11 +367,9 @@ bool CICalendar::Parse(std::istream& is)
 				}
 				else
 				{
-					// Check for valid component
-					if (!compmap->AddComponent(comp))
-						delete comp;
+					// Add it once all of the timezones are known
+					comps.push_back(comp);
 					comp = NULL;
-					compmap = NULL;
 
 					// Reset state
 					state = eGetPropertyOrComponent;
@@ -402,13 +402,26 @@ bool CICalendar::Parse(std::istream& is)
 		}
 	}
 
-	// We need to store all timezones in the static object so they can be accessed by any date object
-	if (this != &getSICalendar())
-	{
-		getSICalendar().MergeTimezones(*this);
-	}
+	// End of the calendar may be missing
+	AddComponents(comps);
 
 	return result;
+}
+
+// Add the components just read in
+void CICalendar::AddComponents(CICalendarComponentList& comps)
+{
+	AddTimezones(comps);
+	for(CICalendarComponentList::const_iterator iter = comps.begin(); iter != comps.end(); iter++)
+	{
+		// Finalise the component (this caches data from the properties)
+		(*iter)->Finalise();
+
+		// Check for valid component
+		if (!GetComponents((*iter)->GetType()).AddComponent(*iter))
+			delete *iter;
+	}
+	comps.clear();
 }
 
 iCal::CICalendarComponent* CICalendar::ParseComponent(std::istream& is, const cdstring& rurl, const cdstring& etag)
@@ -434,9 +447,8 @@ iCal::CICalendarComponent* CICalendar::ParseComponent(std::istream& is, const cd
 	cdstring line2;
 	CICalendarComponent* comp = NULL;
 	CICalendarComponent* prevcomp = NULL;
-	CICalendarComponentDB* compmap = NULL;
+	CICalendarComponentList comps;
 	std::unique_ptr<CICalendarProperty> method;
-	bool got_timezone = false;
 
 	bool same_line = false;
 	while(same_line || (!is.fail() && CICalendarUtils::ReadFoldedLine(is, line1, line2)))
@@ -460,22 +472,9 @@ iCal::CICalendarComponent* CICalendar::ParseComponent(std::istream& is, const cd
 			{
 				// Start a new component
 				comp = (*found).second->mCreatePP(GetRef());
-				
-				// Set the marker for the end of this component and the map to store it in
-				compmap = &GetComponents((*found).second->mType);
 
-				// Look for timezone component to trigger timezone merge only if one is present
-				if ((*found).second->mType == CICalendarComponent::eVTIMEZONE)
-					got_timezone = true;
-				else
-				{
-					if (method.get() != NULL)
-					{
-						comp->AddProperty(*method);
-					}
-					if (result == NULL)
-						result = comp;
-				}
+				if (((*found).second->mType != CICalendarComponent::eVTIMEZONE) && (method.get() != NULL))
+					comp->AddProperty(*method);
 
 				// Change state
 				state = eGetComponentProperty;
@@ -515,14 +514,14 @@ iCal::CICalendarComponent* CICalendar::ParseComponent(std::istream& is, const cd
 			// Look for end of current component
 			if (same_line || (line1.compare(comp->GetEndDelimiter()) == 0))
 			{
-				// Finalise the component (this caches data from the properties)
-				comp->Finalise();
-				comp->SetRURL(rurl);
-				comp->SetETag(etag);
-
 				// Check whether this is embedded
 				if (prevcomp != NULL)
 				{
+					// Finalise the component (this caches data from the properties)
+					comp->Finalise();
+					comp->SetRURL(rurl);
+					comp->SetETag(etag);
+
 					// Embed component in parent and reset to use parent
 					if (!prevcomp->AddComponent(comp))
 						delete comp;
@@ -534,19 +533,9 @@ iCal::CICalendarComponent* CICalendar::ParseComponent(std::istream& is, const cd
 				}
 				else
 				{
-					// Check for valid component
-					// NB A newer version of the same component replaces the one before it
-					bool same_comp = (result != NULL) && (result->GetMapKey() == comp->GetMapKey());
-					if (!compmap->AddComponent(comp))
-					{
-						if (result == comp)
-							result = NULL;
-						delete comp;
-					}
-					else if (same_comp)
-						result = comp;
+					// Add it once all of the timezones are known
+					comps.push_back(comp);
 					comp = NULL;
-					compmap = NULL;
 
 					// Reset state
 					state = eGetPropertyOrComponent;
@@ -584,11 +573,21 @@ iCal::CICalendarComponent* CICalendar::ParseComponent(std::istream& is, const cd
 			break;
 	}
 
-	// We need to store all timezones in the static object so they can be accessed by any date object
-	// Only do this if we read in a timezone
-	if (got_timezone && (this != &getSICalendar()))
+	AddTimezones(comps);
+	for(CICalendarComponentList::const_iterator iter = comps.begin(); iter != comps.end(); iter++)
 	{
-		getSICalendar().MergeTimezones(*this);
+		// Finalise the component (this caches data from the properties)
+		(*iter)->Finalise();
+		(*iter)->SetRURL(rurl);
+		(*iter)->SetETag(etag);
+
+		// Check for valid component
+		// NB A newer version of the same component replaces the one before it, which is then deleted
+		bool same_comp = (result == NULL) || (result->GetMapKey() == (*iter)->GetMapKey());
+		if (!GetComponents((*iter)->GetType()).AddComponent(*iter))
+			delete *iter;
+		else if (same_comp)
+			result = *iter;
 	}
 	
 	return result;
@@ -912,6 +911,111 @@ void CICalendar::GetFreeBusyOnly(CICalendarFreeBusyList& fb) const
 	CICalendarFreeBusy::ResolveOverlaps(fb);
 }
 
+// Take the timezones out of the components just read in and add them first
+void CICalendar::AddTimezones(CICalendarComponentList& comps)
+{
+	// NB Timezones may come after the items that use them
+	CICalendarComponentList tzs;
+	for(CICalendarComponentList::iterator iter = comps.begin(); iter != comps.end(); )
+	{
+		if ((*iter)->GetType() == CICalendarComponent::eVTIMEZONE)
+		{
+			tzs.push_back(*iter);
+			iter = comps.erase(iter);
+		}
+		else
+			iter++;
+	}
+
+	for(CICalendarComponentList::const_iterator iter = tzs.begin(); iter != tzs.end(); iter++)
+	{
+		(*iter)->Finalise();
+		AddTimezone(static_cast<CICalendarVTimezone*>(*iter), comps);
+	}
+
+	// We need to store all timezones in the static object so they can be accessed by any date object
+	// Only do this if we read in a timezone
+	if (!tzs.empty() && (this != &getSICalendar()))
+		getSICalendar().MergeTimezones(*this);
+}
+
+void CICalendar::AddTimezone(CICalendarVTimezone* tz, const CICalendarComponentList& comps)
+{
+	// The name says nothing if it is not one of ours, so look at the rules
+	CICalendarManager* manager = CICalendarManager::sICalendarManager;
+	if ((this != &getSICalendar()) && (manager != NULL) && !manager->HasTimezone(tz->GetID()))
+	{
+		// All instances of an item must use the same one, so start from the first of them
+		typedef std::map<cdstring, CICalendarDateTime> CStartMap;
+		CStartMap starts;
+		for(CICalendarComponentList::const_iterator iter = comps.begin(); iter != comps.end(); iter++)
+		{
+			if ((*iter)->UsesTimezone(tz->GetID()))
+			{
+				cdstring uid;
+				(*iter)->GetProperty(cICalProperty_UID, uid);
+				CICalendarDateTime start = CICalendarDateTime::GetToday();
+				if (!(*iter)->GetProperty(cICalProperty_DTSTART, start) && !(*iter)->GetProperty(cICalProperty_DUE, start))
+					(*iter)->GetProperty(cICalProperty_RECURRENCE_ID, start);
+				std::pair<CStartMap::iterator, bool> result = starts.insert(CStartMap::value_type(uid, start));
+				if (!result.second && (start.GetText() < (*result.first).second.GetText()))
+					(*result.first).second = start;
+			}
+		}
+
+		cdstring old_id = tz->GetID();
+		cdstring new_id;
+		for(CICalendarComponentList::const_iterator iter = comps.begin(); iter != comps.end(); iter++)
+		{
+			if (!(*iter)->UsesTimezone(old_id))
+				continue;
+
+			cdstring uid;
+			(*iter)->GetProperty(cICalProperty_UID, uid);
+			const CICalendarDateTime& start = starts[uid];
+			cdstring same = manager->FindSameTimezone(*tz, start);
+			if (same.empty())
+			{
+				// Must not be mixed up with another one of the same name
+				if (new_id.empty())
+					new_id = getSICalendar().GetUniqueTimezoneID(*tz, start);
+				same = new_id;
+			}
+			if (same != old_id)
+				(*iter)->ChangeTimezone(old_id, same);
+		}
+
+		// Not needed if nothing uses it now
+		if (new_id.empty())
+		{
+			delete tz;
+			return;
+		}
+		if (new_id != old_id)
+			tz->SetID(new_id);
+	}
+
+	if (!mVTimezone.AddComponent(tz))
+		delete tz;
+}
+
+// Get a name which is not used by a timezone with other rules
+cdstring CICalendar::GetUniqueTimezoneID(CICalendarVTimezone& tz, const CICalendarDateTime& from) const
+{
+	cdstring result = tz.GetID();
+	for(uint32_t i = 2; ; i++)
+	{
+		CICalendarComponentDB::const_iterator found = mVTimezone.find(result);
+		if ((found == mVTimezone.end()) || static_cast<CICalendarVTimezone*>((*found).second)->SameOffsets(tz, from))
+			return result;
+
+		result = tz.GetID();
+		result += " (";
+		result += cdstring(i);
+		result += ")";
+	}
+}
+
 // Merge timezones
 void CICalendar::MergeTimezones(const CICalendar& cal)
 {
@@ -926,9 +1030,6 @@ void CICalendar::MergeTimezones(const CICalendar& cal)
 			CICalendarVTimezone* copy = new CICalendarVTimezone(*static_cast<CICalendarVTimezone*>((*iter).second));
 			mVTimezone.AddComponent(copy);
 		}
-		else
-			// Merge similar items
-			static_cast<CICalendarVTimezone*>((*found).second)->MergeTimezone(*static_cast<const CICalendarVTimezone*>((*iter).second));
 	}
 }
 

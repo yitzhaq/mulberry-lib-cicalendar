@@ -26,10 +26,14 @@
 
 #include "CICalendarTimezone.h"
 
+#include "cdmutexprotect.h"
 #include "cdstring.h"
 
 
 namespace iCal {
+
+class CICalendarDateTime;
+class CICalendarVTimezone;
 
 class CICalendarManager
 {
@@ -51,11 +55,22 @@ public:
 	{
 		return mDefaultTimezone;
 	}
+
+	bool HasTimezone(const cdstring& tzid) const
+	{
+		return mTimezones.count(tzid) != 0;
+	}
+	cdstring FindSameTimezone(CICalendarVTimezone& tz, const CICalendarDateTime& from);
 	
 protected:	
 	CICalendarTimezone					mDefaultTimezone;
+	cdstrset							mTimezones;				// Timezones that come with the application
+	cdstrvect							mMainTimezones;			// Those to choose from, preferred ones first
+	cdmutexprotect<cdstrmap>			mSameTimezones;			// Results of previous choices
 
 	void ScanDirectoryForTimezones(const cdstring& dir);
+	void ScanMainTimezones(const cdstring& dir);
+	void InitTimezones();
 };
 
 }	// namespace iCal

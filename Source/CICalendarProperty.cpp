@@ -433,19 +433,36 @@ void CICalendarProperty::CreateValue(const char* data)
 			tzid = GetAttributeValue(cICalAttribute_TZID);
 		}
 		
-		if (dynamic_cast<CICalendarDateTimeValue*>(mValue) != NULL)
-			static_cast<CICalendarDateTimeValue*>(mValue)->GetValue().GetTimezone().SetTimezoneID(tzid);
-		else if (dynamic_cast<CICalendarMultiValue*>(mValue) != NULL)
-		{
-			for(CICalendarValueList::iterator iter = static_cast<CICalendarMultiValue*>(mValue)->GetValues().begin(); iter != static_cast<CICalendarMultiValue*>(mValue)->GetValues().end(); iter++)
-			{
-				if (dynamic_cast<CICalendarDateTimeValue*>(*iter) != NULL)
-					static_cast<CICalendarDateTimeValue*>(*iter)->GetValue().GetTimezone().SetTimezoneID(tzid);
-			}
-		}
+		SetTimezone(tzid);
 		break;
 	}
 	default:;
+	}
+}
+
+// Set timezone of each date-time
+void CICalendarProperty::SetTimezone(const cdstring& tzid)
+{
+	if (dynamic_cast<CICalendarDateTimeValue*>(mValue) != NULL)
+		static_cast<CICalendarDateTimeValue*>(mValue)->GetValue().GetTimezone().SetTimezoneID(tzid);
+	else if (dynamic_cast<CICalendarMultiValue*>(mValue) != NULL)
+	{
+		for(CICalendarValueList::iterator iter = static_cast<CICalendarMultiValue*>(mValue)->GetValues().begin(); iter != static_cast<CICalendarMultiValue*>(mValue)->GetValues().end(); iter++)
+		{
+			if (dynamic_cast<CICalendarDateTimeValue*>(*iter) != NULL)
+				static_cast<CICalendarDateTimeValue*>(*iter)->GetValue().GetTimezone().SetTimezoneID(tzid);
+		}
+	}
+}
+
+// Use a different timezone in place of this one
+void CICalendarProperty::ChangeTimezone(const cdstring& from, const cdstring& to)
+{
+	if (HasAttribute(cICalAttribute_TZID) && (GetAttributeValue(cICalAttribute_TZID) == from))
+	{
+		RemoveAttributes(cICalAttribute_TZID);
+		AddAttribute(CICalendarAttribute(cICalAttribute_TZID, to));
+		SetTimezone(to);
 	}
 }
 

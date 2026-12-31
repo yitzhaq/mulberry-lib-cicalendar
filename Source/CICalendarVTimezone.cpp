@@ -24,6 +24,7 @@
 #include "CICalendarVTimezone.h"
 
 #include "CICalendarDefinitions.h"
+#include "CICalendarPeriod.h"
 #include "CICalendarTextValue.h"
 #include "CICalendarVTimezoneElement.h"
 #include "CICalendarVTimezoneStandard.h"
@@ -198,8 +199,59 @@ const CICalendarVTimezoneElement* CICalendarVTimezone::FindTimezoneElement(const
 		return found_day;
 }
 
-void CICalendarVTimezone::MergeTimezone(const CICalendarVTimezone& tz)
+void CICalendarVTimezone::SetID(const cdstring& id)
 {
+	mID = id;
+
+	// Now change properties
+	RemoveProperties(cICalProperty_TZID);
+	AddProperty(CICalendarProperty(cICalProperty_TZID, mID));
+}
+
+// See whether both timezones give the same time for the ten years from this date
+bool CICalendarVTimezone::SameOffsets(CICalendarVTimezone& tz, const CICalendarDateTime& from)
+{
+	// Changes are given in local time, so make this a floating date-time
+	CICalendarDateTime start(from);
+	start.SetTimezone(CICalendarTimezone(false));
+	start.SetDateOnly(false);
+	if (GetTimezoneOffsetSeconds(start) != tz.GetTimezoneOffsetSeconds(start))
+		return false;
+
+	CICalendarDateTime end(start);
+	end.OffsetYear(10);
+	CICalendarPeriod period(start, end);
+
+	// Compare just before and at each change of one, then of the other
+	for(int i = 0; i < 2; i++)
+	{
+		CICalendarDateTimeList changes;
+		((i == 0) ? *this : tz).GetChanges(period, changes);
+		for(CICalendarDateTimeList::const_iterator iter = changes.begin(); iter != changes.end(); iter++)
+		{
+			CICalendarDateTime before(*iter);
+			before.OffsetSeconds(-1);
+			if ((GetTimezoneOffsetSeconds(before) != tz.GetTimezoneOffsetSeconds(before)) ||
+				(GetTimezoneOffsetSeconds(*iter) != tz.GetTimezoneOffsetSeconds(*iter)))
+				return false;
+		}
+	}
+
+	return true;
+}
+
+// Get the times in this period at which the offset may change
+void CICalendarVTimezone::GetChanges(const CICalendarPeriod& period, CICalendarDateTimeList& changes) const
+{
+	if (mEmbedded == NULL)
+		return;
+
+	for(CICalendarComponentList::const_iterator iter = mEmbedded->begin(); iter != mEmbedded->end(); iter++)
+	{
+		const CICalendarVTimezoneElement* item = static_cast<const CICalendarVTimezoneElement*>(*iter);
+		if (item->GetStart() < period.GetEnd())
+			item->GetRecurrenceSet()->Expand(item->GetStart(), period, changes);
+	}
 }
 
 bool CICalendarVTimezone::ValidEDST() const

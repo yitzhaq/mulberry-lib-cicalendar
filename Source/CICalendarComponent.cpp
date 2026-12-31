@@ -344,6 +344,24 @@ void CICalendarComponent::GetTimezones(cdstrset& tzids) const
 	}
 }
 
+bool CICalendarComponent::UsesTimezone(const cdstring& tzid) const
+{
+	for(CICalendarPropertyMap::const_iterator iter = mProperties.begin(); iter != mProperties.end(); iter++)
+	{
+		if ((*iter).second.HasAttribute(cICalAttribute_TZID) && ((*iter).second.GetAttributeValue(cICalAttribute_TZID) == tzid))
+			return true;
+	}
+
+	return false;
+}
+
+// Must be done before the component is finalised
+void CICalendarComponent::ChangeTimezone(const cdstring& from, const cdstring& to)
+{
+	for(CICalendarPropertyMap::iterator iter = mProperties.begin(); iter != mProperties.end(); iter++)
+		(*iter).second.ChangeTimezone(from, to);
+}
+
 void CICalendarComponent::Generate(std::ostream& os, bool for_cache) const
 {
 	// Header

@@ -181,6 +181,8 @@ public:
 	virtual void Generate(std::ostream& os, bool for_cache = false) const;
 
 	virtual void GetTimezones(cdstrset& tzids) const;
+			bool UsesTimezone(const cdstring& tzid) const;
+			void ChangeTimezone(const cdstring& from, const cdstring& to);
 
 protected:
 	CICalendarRef				mCalendarRef;

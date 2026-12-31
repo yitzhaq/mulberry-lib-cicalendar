@@ -338,6 +338,10 @@ protected:
 	bool	ValidProperty(const CICalendarProperty& prop) const;
 	bool	IgnoreProperty(const CICalendarProperty& prop) const;
 
+	void	AddComponents(CICalendarComponentList& comps);
+	void	AddTimezones(CICalendarComponentList& comps);
+	void	AddTimezone(CICalendarVTimezone* tz, const CICalendarComponentList& comps);
+	cdstring	GetUniqueTimezoneID(CICalendarVTimezone& tz, const CICalendarDateTime& from) const;
 	void	IncludeTimezones();
 	void	IncludeTimezones(const CICalendarComponentDB& components, cdstrset& tzids);
 

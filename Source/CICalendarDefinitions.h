@@ -185,6 +185,7 @@ extern const char* cICalProperty_TRANSPARENT;
 
 // 2445 4.8.3
 extern const char* cICalProperty_TZID;
+extern const char* cICalProperty_TZID_ALIAS_OF;
 extern const char* cICalProperty_TZNAME;
 extern const char* cICalProperty_TZOFFSETFROM;
 extern const char* cICalProperty_TZOFFSETTO;

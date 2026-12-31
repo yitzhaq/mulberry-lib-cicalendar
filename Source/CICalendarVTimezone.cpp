@@ -159,9 +159,12 @@ const CICalendarVTimezoneElement* CICalendarVTimezone::FindTimezoneElement(const
 
 	// New scheme to avoid unneccessary timezone recurrence expansion:
 
-	// Look for the standard and daylight components with a start time just below the requested date-time
+	// Look for the standard and daylight components with a change just below the requested date-time
+	// NB The one that started last may not be the one that changed last as each can have a list of dates
 	const CICalendarVTimezoneElement* found_std = NULL;
 	const CICalendarVTimezoneElement* found_day = NULL;
+	CICalendarDateTime dt_std;
+	CICalendarDateTime dt_day;
 
 	if (mEmbedded != NULL)
 	{
@@ -170,51 +173,29 @@ const CICalendarVTimezoneElement* CICalendarVTimezone::FindTimezoneElement(const
 			const CICalendarVTimezoneElement* item = static_cast<const CICalendarVTimezoneElement*>(*iter);
 			if (item->GetStart() <= temp)
 			{
+				CICalendarDateTime dt_item = item->ExpandBelow(temp);
 				if (item->GetType() == eVTIMEZONESTANDARD)
-					found_std = item;
-				else
+				{
+					if ((found_std == NULL) || (dt_item >= dt_std))
+					{
+						found_std = item;
+						dt_std = dt_item;
+					}
+				}
+				else if ((found_day == NULL) || (dt_item >= dt_day))
+				{
 					found_day = item;
+					dt_day = dt_item;
+				}
 			}
 		}		
 	}
 	
-	// Now do the expansion for each one found and pick the lowest
-	const CICalendarVTimezoneElement* found = NULL;
-	CICalendarDateTime dt_found;
-
-	if (found_std)
-	{
-		CICalendarDateTime dt_item = found_std->ExpandBelow(temp);
-		if (temp >= dt_item)
-		{
-			found = found_std;
-			dt_found = dt_item;
-		}
-	}
-	
-	if (found_day)
-	{
-		CICalendarDateTime dt_item = found_day->ExpandBelow(temp);
-		if (temp >= dt_item)
-		{
-			if (found != NULL)
-			{
-				// Compare with the one previously cached and switch to this one if newer
-				if (dt_item > dt_found)
-				{
-					found = found_day;
-					dt_found = dt_item;
-				}
-			}
-			else
-			{
-				found = found_day;
-				dt_found = dt_item;
-			}
-		}
-	}
-	
-	return found;
+	// Now pick the newest, which is standard if both changed at the same time
+	if ((found_std != NULL) && ((found_day == NULL) || (dt_std >= dt_day)))
+		return found_std;
+	else
+		return found_day;
 }
 
 void CICalendarVTimezone::MergeTimezone(const CICalendarVTimezone& tz)

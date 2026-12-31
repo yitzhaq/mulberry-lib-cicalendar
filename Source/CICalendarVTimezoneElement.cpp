@@ -51,6 +51,20 @@ void CICalendarVTimezoneElement::Finalise()
 	// Get RRULEs
 	LoadValueRRULE(cICalProperty_RRULE, mRecurrences, true);
 	
+	// UNTIL is in UTC but everything else is in the local time before the change
+	int32_t offset_from = 0;
+	LoadValue(cICalProperty_TZOFFSETFROM, offset_from, CICalendarValue::eValueType_UTC_Offset);
+	for(CICalendarRecurrenceList::const_iterator iter = mRecurrences.GetRules().begin(); iter != mRecurrences.GetRules().end(); iter++)
+	{
+		if ((*iter).GetUseUntil() && (*iter).GetUntil().GetTimezone().GetUTC())
+		{
+			CICalendarDateTime until((*iter).GetUntil());
+			until.SetTimezone(CICalendarTimezone(false));
+			until.OffsetSeconds(offset_from);
+			const_cast<CICalendarRecurrence&>(*iter).SetUntil(until);
+		}
+	}
+
 	// Get RDATEs
 	LoadValueRDATE(cICalProperty_RDATE, mRecurrences, true);
 	
